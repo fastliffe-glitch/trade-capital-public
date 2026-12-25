@@ -56,7 +56,7 @@ describe('compte simulé', () => {
     const [a, b] = [await signUp(app), await signUp(app)];
     const o = (await order(a.cookie, 'deux-10000')).json.order;
     const [rule] = await db.select().from(accountRules).where(and(eq(accountRules.formula, 'deux'), eq(accountRules.active, true)));
-    const row = { userId: b.id, rulesId: rule!.id, kind: 'challenge' as const, sizeCents: 1_000_000, balanceCents: 1_000_000, dayStartCents: 1_000_000, peakCents: 1_000_000 };
+    const row = { userId: b.id, rulesId: rule!.id, kind: 'challenge' as const, sizeCents: 1_000_000, balanceCents: 1_000_000, dayStartCents: 1_000_000, peakCents: 1_000_000, equityCents: 1_000_000, lowestEquityCents: 1_000_000, minTradingDays: 4, profitShareBps: 8000, payoutCapCents: 20_000 };
     await expect(db.insert(simulatedAccounts).values(row)).rejects.toThrow();
     await expect(db.insert(simulatedAccounts).values({ ...row, orderId: o.id })).rejects.toThrow();
   });

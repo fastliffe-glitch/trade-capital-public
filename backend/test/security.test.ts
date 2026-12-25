@@ -10,6 +10,9 @@ let app: FastifyInstance;
 beforeAll(async () => void (app = await makeApp()));
 afterAll(async () => (await app.close(), await close()));
 
+/** La plus petite configuration acceptée en production. */
+const PROD = { NODE_ENV: 'production', CORS_ORIGINS: 'https://exemple.fr', PUBLIC_URL: 'https://exemple.fr', MAIL_PROVIDER: 'smtp', SMTP_URL: 'smtp://127.0.0.1:1' };
+
 describe('protections HTTP', () => {
   it('n’autorise en CORS que les origines configurées', async () => {
     const ok = await call(app, '/v1/catalog');
@@ -61,7 +64,7 @@ describe('protections HTTP', () => {
   });
 
   it('utilise un cookie __Host- sécurisé en production', async () => {
-    const prod = await makeApp({ NODE_ENV: 'production', CORS_ORIGINS: 'https://exemple.fr' });
+    const prod = await makeApp({ ...PROD });
     const r = await call(prod, '/v1/auth/register', { origin: 'https://exemple.fr', body: { email: newEmail(), password: PASSWORD, displayName: 'Test', ageConfirmed: true } });
     expect(r.setCookie).toMatchObject({ name: '__Host-tc_session', secure: true, httpOnly: true, sameSite: 'Lax', path: '/' });
     expect(r.setCookie!.domain).toBeUndefined();
@@ -83,11 +86,14 @@ describe('pannes et configuration', () => {
   });
 
   it('refuse une configuration dangereuse, sans afficher les valeurs', () => {
-    const base = { DATABASE_URL: 'postgres://u:tres-secret@h/db', CORS_ORIGINS: 'https://exemple.fr' };
-    expect(loadConfig({ ...base, NODE_ENV: 'production' }).PORT).toBe(3000);
+    const base = { ...PROD, DATABASE_URL: 'postgres://u:tres-secret@h/db', APP_SECRETS: 'x'.repeat(32), SIMULATOR_SEED: 'y'.repeat(32) };
+    expect(loadConfig(base).PORT).toBe(3000);
     expect(() => loadConfig({ ...base, CORS_ORIGINS: '*' })).toThrow('CORS_ORIGINS');
     expect(() => loadConfig({ ...base, NODE_ENV: 'production', CORS_ORIGINS: 'http://exemple.fr' })).toThrow('https');
     expect(() => loadConfig({ ...base, NODE_ENV: 'production', DATABASE_URL: 'postgres://u:changer_ce_mot_de_passe@h/db' })).toThrow('exemple');
+    // Verrous commerciaux : aucune vente, aucun paiement et aucun concours en production.
+    for (const [key, value] of Object.entries({ SALES_OPEN: 'true', PAYMENT_PROVIDER: 'sandbox', CONTEST_OPEN: 'true', STAFF_2FA_REQUIRED: 'false', MAIL_PROVIDER: 'none', APP_SECRETS: 'court' })) expect(() => loadConfig({ ...base, [key]: value }), key).toThrow(key);
+    expect(() => loadConfig({ ...base, APP_ENV: 'staging', PAYMENT_PROVIDER: 'stripe', STRIPE_SECRET_KEY: 'sk_live_x', STRIPE_WEBHOOK_SECRET: 'whsec_x' })).toThrow('clé de test');
     try {
       loadConfig({ ...base, PORT: 'x' });
       expect.unreachable();

@@ -1,7 +1,10 @@
 import { and, asc, eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import type { Db, Executor } from '../db/client.js';
+import type { Context } from '../context.js';
+import type { Executor } from '../db/client.js';
 import { accountRules, offers } from '../db/schema.js';
+import { platformNames } from '../services/accounts.js';
+import { challengePlatforms, currentPrice } from '../services/orders.js';
 
 export const dollars = (cents: number) => cents / 100;
 
@@ -28,18 +31,21 @@ export const activeOffers = (db: Executor) =>
     .where(and(eq(offers.active, true), eq(accountRules.active, true)))
     .orderBy(asc(offers.kind), asc(accountRules.formula), asc(offers.sizeCents));
 
-export function catalogRoutes(app: FastifyInstance, db: Db) {
-  app.get('/v1/catalog', async () => ({
-    salesOpen: false,
-    offers: (await activeOffers(db)).map(({ offer: o, rules }) => ({
-      code: o.code,
-      kind: o.kind,
-      simulatedSize: dollars(o.sizeCents),
-      priceCents: o.priceCents,
-      currency: o.currency,
-      payoutCap: dollars(o.payoutCapCents),
-      status: o.priceCents === null ? 'bientot' : 'prix_annonce',
-      rules: publicRules(rules),
-    })),
-  }));
+export function catalogRoutes(app: FastifyInstance, ctx: Context) {
+  app.get('/v1/catalog', async () => {
+    const list = await activeOffers(ctx.db);
+    return {
+      salesOpen: ctx.config.SALES_OPEN,
+      contestOpen: ctx.config.CONTEST_OPEN,
+      /** Aucun prestataire réel n'est validé : un paiement est toujours un test. */
+      testPayment: true,
+      platforms: challengePlatforms(ctx).map((id) => ({ id, name: platformNames[id] })),
+      offers: await Promise.all(
+        list.map(async ({ offer: o, rules }) => {
+          const priceCents = await currentPrice(ctx.db, o);
+          return { code: o.code, kind: o.kind, simulatedSize: dollars(o.sizeCents), priceCents, currency: o.currency, payoutCap: dollars(o.payoutCapCents), status: priceCents === null ? 'bientot' : ctx.config.SALES_OPEN ? 'en_vente_test' : 'prix_annonce', rules: publicRules(rules) };
+        }),
+      ),
+    };
+  });
 }

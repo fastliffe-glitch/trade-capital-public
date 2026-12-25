@@ -33,7 +33,8 @@ export function uniqueViolation(e: unknown): string | undefined {
 
 export function registerErrorHandling(app: FastifyInstance) {
   app.setErrorHandler((e: FastifyError | AppError, req, reply) => {
-    const status = e.statusCode && e.statusCode >= 400 && e.statusCode < 500 ? e.statusCode : 500;
+    // Nos propres erreurs gardent leur code, par exemple 502 si le prestataire est en panne.
+    const status = e instanceof AppError || (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) ? e.statusCode! : 500;
     if (status === 500) req.log.error({ err: e }, 'Erreur interne');
     const known = e instanceof AppError;
     const code = known ? e.code : status === 500 ? 'erreur_interne' : status === 429 ? 'trop_de_demandes' : 'demande_invalide';

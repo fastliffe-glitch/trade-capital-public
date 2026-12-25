@@ -14,6 +14,7 @@ const site = z.object({
     z.string(),
     z.object({ name: z.string(), targets: z.array(part), daily: part, max: part, trail: z.enum(['', 'day', 'live']), minDays: z.int().min(0), cons: z.number().min(0).max(1), prices: z.record(z.string().regex(/^\d+$/), z.number().positive().nullable()) }),
   ),
+  launch: z.object({ sales: z.int().positive(), then: z.record(z.string(), z.number().positive()) }),
   welcome: z.object({ formula: z.string(), size: z.int().positive(), price: z.number().positive(), cap: z.number().positive() }),
 });
 
@@ -52,12 +53,13 @@ export async function syncCatalog(db: Db, input: unknown) {
     const wanted = Object.entries(c.formulas).flatMap(([formula, f]) =>
       Object.entries(f.prices).map(([size, price]) => ({
         code: `${formula}-${size}`, kind: 'standard' as const, rulesId: ruleIds.get(formula)!, sizeCents: cents(+size), priceCents: price === null ? null : cents(price), currency: 'EUR', payoutCapCents: cents(+size * c.cap),
+        nextPriceCents: price !== null && formula === c.welcome.formula && c.launch.then[size] ? cents(c.launch.then[size]) : null, nextPriceAfter: price !== null && formula === c.welcome.formula && c.launch.then[size] ? c.launch.sales : null,
       })),
-    ) as Array<Pick<typeof offers.$inferInsert, 'code' | 'rulesId' | 'sizeCents' | 'priceCents' | 'currency' | 'payoutCapCents'> & { kind: 'standard' | 'welcome' }>;
+    ) as Array<Pick<typeof offers.$inferInsert, 'code' | 'rulesId' | 'sizeCents' | 'priceCents' | 'currency' | 'payoutCapCents' | 'nextPriceCents' | 'nextPriceAfter'> & { kind: 'standard' | 'welcome' }>;
     const w = c.welcome;
     const welcomeRules = ruleIds.get(w.formula);
     if (!welcomeRules) throw new Error("La formule de l'offre de bienvenue n'existe pas.");
-    wanted.push({ code: `bienvenue-${w.size}`, kind: 'welcome', rulesId: welcomeRules, sizeCents: cents(w.size), priceCents: cents(w.price), currency: 'EUR', payoutCapCents: cents(w.cap) });
+    wanted.push({ code: `bienvenue-${w.size}`, kind: 'welcome', rulesId: welcomeRules, sizeCents: cents(w.size), priceCents: cents(w.price), currency: 'EUR', payoutCapCents: cents(w.cap), nextPriceCents: null, nextPriceAfter: null });
 
     const current = await tx.select().from(offers).where(eq(offers.active, true));
     for (const o of current)

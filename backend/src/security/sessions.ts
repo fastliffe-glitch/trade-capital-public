@@ -11,6 +11,8 @@ export interface CurrentUser {
   displayName: string;
   role: Role;
   sessionId: string;
+  emailVerified: boolean;
+  twoFactor: boolean;
 }
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -33,15 +35,15 @@ export async function readSession(db: Executor, c: Config, token: string | undef
   if (!token || !shape.test(token)) return null;
   const idle = sql`now() - make_interval(mins => ${c.SESSION_IDLE_MINUTES})`;
   const [row] = await db
-    .select({ id: users.id, email: users.email, displayName: users.displayName, role: users.role, sessionId: sessions.id, lastSeenAt: sessions.lastSeenAt })
+    .select({ id: users.id, email: users.email, displayName: users.displayName, role: users.role, verifiedAt: users.emailVerifiedAt, totpAt: users.totpEnabledAt, sessionId: sessions.id, lastSeenAt: sessions.lastSeenAt })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(and(eq(sessions.tokenHash, digest(token)), isNull(sessions.revokedAt), gt(sessions.expiresAt, sql`now()`), gt(sessions.lastSeenAt, idle), eq(users.status, 'active')));
   if (!row) return null;
-  const { lastSeenAt, role, ...user } = row;
+  const { lastSeenAt, role, verifiedAt, totpAt, ...user } = row;
   // Une écriture par minute au plus.
   if (Date.now() - lastSeenAt.getTime() > 60_000) await db.update(sessions).set({ lastSeenAt: sql`now()` }).where(eq(sessions.id, row.sessionId));
-  return { ...user, role: role as Role };
+  return { ...user, role: role as Role, emailVerified: verifiedAt !== null, twoFactor: totpAt !== null };
 }
 
 export const revokeSession = (db: Executor, id: string) => db.update(sessions).set({ revokedAt: sql`now()` }).where(and(eq(sessions.id, id), isNull(sessions.revokedAt)));
