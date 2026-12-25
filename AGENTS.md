@@ -59,6 +59,8 @@ Site statique, sans installation ni compilation. Dans `site/` :
 
 Dans Claude, `claude.use('db')` garde l'essai et `claude.use('sample')` fait répondre l'assistant. Ailleurs, l'essai reste dans le navigateur et l'assistant répond avec la FAQ. Un vrai site devra appeler une API d'IA depuis un serveur, jamais avec une clé dans le navigateur.
 
+Le backend de `backend/` est séparé : le site ne l'appelle pas encore. Lire `backend/README.md` avant d'y toucher. Après un changement de prix ou de règle dans `config.js`, lancer `npm run catalog:sync`. Avant chaque envoi qui touche `backend/`, lancer aussi `npm run typecheck` et `npm test` dans ce dossier.
+
 Avant chaque envoi :
 
 ```
