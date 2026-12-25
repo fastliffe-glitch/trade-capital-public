@@ -73,6 +73,22 @@ La commande refuse une base qui n'est pas vide, un fichier modifié ou un mauvai
 
 Au pire, 24 heures de données sont perdues. Pour des ventes réelles, il faudra une base gérée avec restauration à la minute près.
 
+## Site de test sur un Mac, sans serveur loué
+
+```
+git clone -b production/platform-foundation https://github.com/fastliffe-glitch/trade-capital-public.git ~/trade-capital-serveur
+cd ~/trade-capital-serveur
+brew install cloudflared
+node deploy/mac/serveur.mjs
+```
+
+La commande installe PostgreSQL dans le dossier du projet, démarre le site et affiche une adresse `trycloudflare.com`. Ctrl+C arrête tout. Les données restent pour la fois suivante. Il faut Node.js 22 ou plus récent.
+
+- L'adresse change à chaque lancement et Cloudflare la réserve aux essais. Une adresse fixe demande un domaine.
+- Le site s'arrête si le Mac s'éteint, se met en veille capot fermé ou perd internet.
+- Les e-mails restent dans `.serveur/mails` tant que `MAIL_PROVIDER=smtp`, `SMTP_URL` et `MAIL_FROM` ne sont pas dans `.serveur/reglages.env`.
+- Ce lanceur ne fait aucune sauvegarde et refuse le mode production. Ne l'utilisez pas pour de vrais clients.
+
 ## Surveiller
 
 | Adresse | Ce qu'elle dit |

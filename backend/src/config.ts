@@ -101,7 +101,8 @@ const schema = z
     }
     if ((c.APP_ENV === 'production') !== (c.NODE_ENV === 'production') && c.APP_ENV !== 'staging') refuse('APP_ENV', 'APP_ENV et NODE_ENV se contredisent');
     if (c.NODE_ENV !== 'production') return;
-    if (c.MAIL_PROVIDER !== 'smtp') refuse('MAIL_PROVIDER', 'smtp est obligatoire : sans e-mail, aucune adresse ne peut être vérifiée');
+    // Un site de test peut écrire ses e-mails dans un dossier privé de la machine.
+    if (c.MAIL_PROVIDER !== 'smtp' && !(c.APP_ENV === 'staging' && c.MAIL_PROVIDER === 'file')) refuse('MAIL_PROVIDER', 'smtp est obligatoire : sans e-mail, aucune adresse ne peut être vérifiée');
     if (!c.STAFF_2FA_REQUIRED) refuse('STAFF_2FA_REQUIRED', "La double authentification de l'équipe est obligatoire");
     if (!c.PUBLIC_URL.startsWith('https://')) refuse('PUBLIC_URL', 'https est obligatoire en production');
     if ([...c.APP_SECRETS, c.SIMULATOR_SEED].some((s) => s.includes('remplacer'))) refuse('APP_SECRETS', "Les valeurs d'exemple sont interdites en production");

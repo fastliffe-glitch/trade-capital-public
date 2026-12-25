@@ -94,6 +94,10 @@ describe('pannes et configuration', () => {
     // Verrous commerciaux : aucune vente, aucun paiement et aucun concours en production.
     for (const [key, value] of Object.entries({ SALES_OPEN: 'true', PAYMENT_PROVIDER: 'sandbox', CONTEST_OPEN: 'true', STAFF_2FA_REQUIRED: 'false', MAIL_PROVIDER: 'none', APP_SECRETS: 'court', SELLER_NAME: '', CONTACT_EMAIL: '', HOST_DETAILS: '' })) expect(() => loadConfig({ ...base, [key]: value }), key).toThrow(key);
     expect(() => loadConfig({ ...base, APP_ENV: 'staging', PAYMENT_PROVIDER: 'stripe', STRIPE_SECRET_KEY: 'sk_live_x', STRIPE_WEBHOOK_SECRET: 'whsec_x' })).toThrow('clé de test');
+    // Un site de test peut garder ses e-mails dans un dossier, mais pas s'en passer.
+    const essai = { ...base, APP_ENV: 'staging', SMTP_URL: '' };
+    expect(loadConfig({ ...essai, MAIL_PROVIDER: 'file' }).MAIL_PROVIDER).toBe('file');
+    expect(() => loadConfig({ ...essai, MAIL_PROVIDER: 'none' })).toThrow('MAIL_PROVIDER');
     try {
       loadConfig({ ...base, PORT: 'x' });
       expect.unreachable();
