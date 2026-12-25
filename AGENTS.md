@@ -11,7 +11,7 @@
 
 ## Décisions validées
 
-**Nom et style.** Trade Capital. Style « Nuit » : fond noir, police Poppins, bouton principal blanc, accent bleu clair. Titres très grands (153 px sur ordinateur, 61 px sur téléphone à l'accueil) et images 3D faites pour le projet, voir `images/accueil-ordinateur.png`. Le site ne doit pas ressembler à un modèle de boutique.
+**Nom et style.** Trade Capital. Style « Nuit » : fond noir, police Poppins, bouton principal blanc, accent bleu clair. Titres proches de la taille de FTMO (84 px sur ordinateur, 38 px sur téléphone à l'accueil), pas plus grands et images 3D faites pour le projet, voir `images/accueil-ordinateur.png`. Le site ne doit pas ressembler à un modèle de boutique.
 
 **Challenge 2 étapes, seul en vente à l'ouverture**
 
