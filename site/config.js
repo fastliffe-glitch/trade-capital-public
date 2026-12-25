@@ -26,6 +26,6 @@ const CFG={
     {name:'VIP',cond:"4 comptes réussis jusqu'au plafond, aucun compte récompensé perdu depuis 4 mois",share:.9,cap:.04,perks:['Un challenge 50K offert','10 % sur vos challenges','Support dédié']},
     {name:'VIP Elite',cond:'3 mois en VIP et 3 autres comptes réussis',share:.9,cap:.06,perks:['Tous les avantages VIP','Versements traités en priorité']}
   ],
-  platforms:['Match-Trader','MetaTrader 5','cTrader','TradeLocker']
+  platforms:['TradeLocker','Match-Trader','MetaTrader 5','cTrader']
 };
 if(typeof module!='undefined')module.exports=CFG;

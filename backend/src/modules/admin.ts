@@ -259,7 +259,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Context, guard: Guard) {
   /* Concours */
   app.post('/v1/admin/contests', admin, async (req, reply) => {
     const c = parse(contestBody, req.body);
-    const [created] = await db.insert(contests).values({ ...c, startsAt: new Date(c.startsAt), endsAt: new Date(c.endsAt) }).returning();
+    const [created] = await db.insert(contests).values({ ...c, status: new Date(c.startsAt).getTime() <= Date.now() ? 'open' : 'planned', startsAt: new Date(c.startsAt), endsAt: new Date(c.endsAt) }).returning();
     await audit(db, req, { action: 'admin.contest_created', target: ['contest', created!.id] });
     return reply.status(201).send({ id: created!.id });
   });

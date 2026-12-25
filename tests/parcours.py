@@ -2,11 +2,11 @@
 # Usage : python3 tests/parcours.py 390   (ou 1280). Demande Playwright et Google Chrome.
 from playwright.sync_api import sync_playwright
 from pathlib import Path
-import sys
+import os,sys
 R=Path(__file__).resolve().parent;O=R/'captures';O.mkdir(exist_ok=True)
 w=int(sys.argv[1]);U=(R.parent/'site/index.html').as_uri()
 with sync_playwright() as p:
-  b=p.chromium.launch(channel='chrome',args=['--allow-file-access-from-files'])
+  b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'),args=['--allow-file-access-from-files'])
   pg=b.new_page(viewport={'width':w,'height':850});pg.on('pageerror',lambda e:print('ERR',e))
   pg.goto(U);pg.wait_for_timeout(1200)
   ps='accueil formules essai concours vip espace parrainage commande aide legal'.split()

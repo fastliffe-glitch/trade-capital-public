@@ -46,7 +46,8 @@ export function paymentRoutes(app: FastifyInstance, ctx: Context) {
     return r;
   };
   // La page n'exécute aucun script. Le formulaire ne peut partir que vers cette même adresse.
-  const headers = { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" };
+  // referrer-policy : avec no-referrer, le navigateur envoie « Origin: null » et le contrôle d'origine refuse le formulaire.
+  const headers = { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'", 'referrer-policy': 'same-origin' };
   app.get('/v1/sandbox/pay/:id', async (req, reply) => {
     const { p } = await find(parse(idParam, req.params).id);
     if (p.status !== 'created') return reply.headers(headers).send(page('Paiement terminé', '<h1>Cette page est terminée</h1><p>Retournez dans votre espace.</p>'));

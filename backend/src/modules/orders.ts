@@ -93,7 +93,7 @@ export function orderRoutes(app: FastifyInstance, ctx: Context, guard: Guard) {
     if (!r) throw notFound();
     const [payment] = await latestPayments(db, [id]);
     const [account] = await db.select({ id: simulatedAccounts.id }).from(simulatedAccounts).where(eq(simulatedAccounts.orderId, id)).orderBy(desc(simulatedAccounts.createdAt)).limit(1);
-    return { order: publicOrder(r.o, r.offer.code, offerLabel(r.offer, r.rules)), payment: payment ? { status: payment.status } : null, accountId: account?.id ?? null, platforms: challengePlatforms(ctx), identityRequired: r.o.kind === 'welcome' };
+    return { order: publicOrder(r.o, r.offer.code, offerLabel(r.offer, r.rules)), billing: r.o.billing, payment: payment ? { status: payment.status } : null, accountId: account?.id ?? null, platforms: challengePlatforms(ctx), identityRequired: r.o.kind === 'welcome' };
   });
 
   // Montre le prix avec une réduction, sans rien réserver.

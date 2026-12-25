@@ -64,8 +64,8 @@ export async function stats(db: Executor) {
   const { rows } = await db.execute<{ s: Record<string, unknown> }>(sql`select json_build_object(
     'users', (select count(*) from users where role = 'trader'),
     'verified', (select count(*) from users where role = 'trader' and email_verified_at is not null),
-    'withTrial', (select count(distinct user_id) from simulated_accounts where kind = 'trial'),
-    'buyers', (select count(distinct user_id) from orders where status in ('paid', 'refunded')),
+    'withTrial', (select count(distinct user_id) from simulated_accounts where kind = 'trial' and user_id in (select id from users where role = 'trader')),
+    'buyers', (select count(distinct user_id) from orders where status in ('paid', 'refunded') and user_id in (select id from users where role = 'trader')),
     'orders', (select coalesce(json_object_agg(status, n), '{}') from (select status, count(*) n from orders group by status) x),
     'testRevenueEur', (select coalesce(sum(amount_cents - refunded_cents), 0) / 100.0 from payments where status in ('succeeded', 'refunded')),
     'accounts', (select coalesce(json_agg(json_build_object('kind', kind, 'phase', phase, 'status', status, 'n', n)), '[]') from (select kind, phase, status, count(*) n from simulated_accounts group by kind, phase, status order by kind, phase, status) x),
@@ -78,6 +78,7 @@ export async function stats(db: Executor) {
     'identitiesToReview', (select count(*) from users where identity_status = 'pending' or (identity_status = 'none' and id in (select user_id from simulated_accounts where status_reason = 'attente_identite'))),
     'accountsToValidate', (select count(*) from simulated_accounts where status = 'pending' and status_reason = 'attente_validation'),
     'accountsToLink', (select count(*) from simulated_accounts where status = 'pending' and status_reason = 'attente_plateforme'),
+    'visits', (select coalesce(json_agg(json_build_object('page', page, 'views', n) order by n desc), '[]') from (select page, sum(views)::int n from page_views where day >= current_date - 29 group by page) x),
     'openAlerts', (select count(*) from alerts where resolved_at is null),
     'days', (select json_agg(json_build_object('day', d::date, 'signups', (select count(*) from users where created_at >= d and created_at < d + interval '1 day'), 'orders', (select count(*) from orders where paid_at >= d and paid_at < d + interval '1 day')) order by d) from generate_series(current_date - 29, current_date, interval '1 day') d)
   ) as s`);
