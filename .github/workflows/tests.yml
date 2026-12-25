@@ -1,0 +1,76 @@
+name: Tests
+on:
+  push:
+    branches: [main, "production/**"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  serveur:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      db:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: trade_capital, POSTGRES_PASSWORD: ci, POSTGRES_DB: trade_capital }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-retries 20
+      stripe:
+        image: stripe/stripe-mock:latest
+        ports: ["12111:12111"]
+    env:
+      TEST_DATABASE_URL: postgres://trade_capital:ci@127.0.0.1:5432/trade_capital_test
+      STRIPE_MOCK_PORT: 12111
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: backend/package-lock.json }
+      - run: psql postgres://trade_capital:ci@127.0.0.1:5432/trade_capital -c "create database trade_capital_test"
+      - run: npm ci
+        working-directory: backend
+      - run: npm run typecheck && npm test && npm audit --omit=dev --audit-level=high
+        working-directory: backend
+      - run: node tests/regles.test.js
+  navigateur:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      db:
+        image: postgres:16-alpine
+        env: { POSTGRES_USER: trade_capital, POSTGRES_PASSWORD: ci, POSTGRES_DB: trade_capital }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-retries 20
+    env:
+      DATABASE_URL: postgres://trade_capital:ci@127.0.0.1:5432/trade_capital
+      PUBLIC_URL: http://127.0.0.1:3000
+      CORS_ORIGINS: http://127.0.0.1:3000
+      SITE_DIR: ../site
+      MAIL_PROVIDER: file
+      MAIL_DIR: /tmp/mails
+      SALES_OPEN: "true"
+      CONTEST_OPEN: "true"
+      PAYMENT_PROVIDER: sandbox
+      RATE_LIMIT_PER_MINUTE: "3000"
+      # Valeurs de test, sans aucune utilité ailleurs.
+      APP_SECRETS: test-test-test-test-test-test-test-test
+      SIMULATOR_SEED: graine-de-test-graine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: backend/package-lock.json }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install playwright && playwright install --with-deps chromium
+      - run: |
+          npm ci && npm run build && npm run db:migrate && npm run catalog:sync
+          node dist/server.js & node dist/worker.js &
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/health/ready
+          python ../tests/e2e.py http://127.0.0.1:3000 /tmp/mails "$DATABASE_URL" 1280
+          python ../tests/e2e.py http://127.0.0.1:3000 /tmp/mails "$DATABASE_URL" 390
+        working-directory: backend
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/Dockerfile --target backup .
