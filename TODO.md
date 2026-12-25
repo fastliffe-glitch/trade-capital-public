@@ -1,45 +1,28 @@
 # À faire
 
-Une phase commence quand la précédente est finie et vérifiée.
+## Sans attendre personne
 
-## Phase 1 : backend sécurisé
+- [ ] Relire puis fusionner `production/platform-foundation`, après l'accord du propriétaire
+- [ ] Copier les polices Poppins sur le site, pour ne plus appeler Google
+- [ ] Export et suppression de ses données par le client
+- [ ] Changement d'adresse e-mail
+- [ ] Traductions
 
-- [x] API, base PostgreSQL et migrations
-- [x] Inscription, connexion, sessions, mots de passe Argon2id
-- [x] Rôles trader, support et admin
-- [x] Validation, limites de demandes, CORS, contrôle de l'origine
-- [x] Essais simulés, brouillons de commande, journal
-- [x] Tests et documentation
-- [ ] Relire et fusionner `feature/backend-foundation` dans `main`
+## Avec un compte ou une clé du propriétaire
 
-## Phase 2, proposée : comptes clients de bout en bout
-
-- [ ] Choisir l'hébergement, la base et le service d'e-mail
-- [ ] Vérification d'e-mail et mot de passe oublié
-- [ ] Double authentification pour admin et support
-- [ ] Pages d'inscription et de connexion sur le site, reliées à l'API
-- [ ] Essai gratuit enregistré sur le serveur
-- [ ] Écran d'administration
-- [ ] Tests lancés à chaque envoi sur GitHub, sauvegardes, alertes
-
-## Phase 3, proposée : trading
-
-- [ ] Accès d'essai chez Match-Trader ou une autre plateforme
-- [ ] Calcul des règles sur le serveur, avec de vrais prix de marché
-- [ ] Arrêt automatique d'un compte, testé de bout en bout
-
-## Phase 4, proposée : vente
-
-- [ ] Prestataire de paiement qui accepte les prop firms. Stripe les interdit
-- [ ] Paiement, remboursement et facture, d'abord en environnement de test
-- [ ] Vérification d'identité et versements
-- [ ] Parrainage, concours et VIP
-- [ ] Passage aux prix normaux après 1 500 ventes
-- [ ] Langues et support
+- [ ] Serveur de test en ligne et sous-domaine : `DEPLOYMENT.md`
+- [ ] Fournisseur d'e-mails, avec SPF, DKIM et DMARC
+- [ ] Compte de démonstration TradeLocker, puis essai réel : `INTEGRATIONS.md`
+- [ ] Compte Stripe en mode test, puis essai réel
+- [ ] Copie des sauvegardes hors du serveur, surveillance extérieure, journaux centralisés
 
 ## Bloqué par une décision ou un tiers
 
-- [ ] Société créée, nécessaire aux contrats de plateforme et de paiement
-- [ ] Avis écrit de l'avocat, y compris sur `site/legal.html`
+- [ ] Société créée, nécessaire aux contrats
+- [ ] Avis écrit de l'avocat, y compris sur `site/legal.html` et la durée de conservation des données
 - [ ] Vérification du nom
-- [ ] Durée de conservation des données et des adresses IP
+- [ ] Prestataire de paiement qui accepte l'activité par écrit
+- [ ] Contrat TradeLocker : création des comptes et arrêt automatique
+- [ ] Prestataire d'identité
+- [ ] Audit de sécurité extérieur
+- [ ] Confirmer « Bientôt » pour 1 étape, Instant et 200K

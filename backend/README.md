@@ -1,8 +1,8 @@
 # Backend de Trade Capital
 
-API de la Phase 1 : comptes utilisateurs, sessions, rôles, essais simulés, brouillons de commande et journal.
+L'API et les tâches de fond : comptes clients, essais, challenges, règles, achat, versements, avantages, support et administration.
 
-**Ce qui n'est pas opérationnel :** aucun paiement, aucune plateforme de trading, aucun e-mail envoyé, aucune identité vérifiée. Le site `site/` n'appelle pas encore cette API. Elle n'est installée sur aucun serveur public.
+**Rien n'est en ligne et rien n'est réel :** paiements de test, comptes simulés. L'état exact est dans [`../PRODUCTION_CHECKLIST.md`](../PRODUCTION_CHECKLIST.md).
 
 ## Architecture
 
@@ -20,125 +20,83 @@ backend/
   migrations/        fichiers SQL, à ne jamais modifier une fois appliqués
   src/config.ts      lecture et contrôle des variables
   src/app.ts         assemblage de l'API et protections
-  src/server.ts      démarrage et arrêt propre
+  src/server.ts      démarrage de l'API
+  src/worker.ts      démarrage des tâches de fond, un seul à la fois
+  src/docs.ts        description de chaque route, vérifiée par un test
   src/db/            tables et connexion
   src/security/      mots de passe, sessions, droits
-  src/modules/       routes : auth, catalog, accounts, orders, admin
+  src/modules/       routes
+  src/services/      commandes, comptes, versements, concours, VIP, listes
+  src/trading/       règles, marché fictif, TradeLocker
+  src/payments/      bac à sable et Stripe test
+  src/mail/          file d'attente et modèles d'e-mails
+  src/jobs/          tâches de fond
+  src/agents/        agents à permissions limitées
   src/catalog-sync.ts  copie des règles et prix de site/config.js
   src/audit.ts       journal
   src/cli/           commandes
+  scripts/charge.mjs test de charge
   test/              tests
 ```
 
 ## Installer et démarrer
 
-Il faut Node.js 22 et PostgreSQL 16. Docker est le moyen le plus simple d'avoir la base.
-
-```
-cd backend
-npm ci
-cp .env.example .env
-```
-
-Dans `.env`, remplacez `changer_ce_mot_de_passe` aux trois endroits par un mot de passe à vous, fait de lettres et de chiffres. Puis :
-
-```
-docker compose up -d --wait
-docker compose exec db createdb -U trade_capital trade_capital_test
-npm run db:migrate
-npm run catalog:sync
-npm run dev
-```
-
-L'API répond sur http://localhost:3000/health/ready. Depuis le site local, utilisez `localhost` et non `127.0.0.1`, sinon le navigateur n'envoie pas le cookie.
-
-### Premier administrateur
-
-La personne s'inscrit par l'API, puis :
-
-```
-npm run user:role -- adresse@exemple.fr admin
-```
+Voir le [README principal](../README.md). `npm run env:init` crée `.env`. `localhost` et `127.0.0.1` sont deux adresses différentes pour le navigateur : gardez celle de `PUBLIC_URL`.
 
 ### Commandes
 
 | Commande | Effet |
 | --- | --- |
-| `npm run dev` | Lance l'API et la relance à chaque changement |
+| `npm run env:init` | Crée `.env` avec des secrets neufs |
+| `npm run dev`, `npm run dev:worker` | Lance l'API, ou les tâches de fond, et relance à chaque changement |
 | `npm run build` puis `npm start` | Construit puis lance la version compilée |
 | `npm run db:migrate` | Applique les migrations manquantes |
 | `npm run db:generate -- --name nom` | Prépare une migration après un changement de `src/db/schema.ts` |
 | `npm run catalog:sync` | Copie les règles et prix de `site/config.js`. À relancer après chaque changement |
 | `npm run user:role -- adresse rôle` | Change un rôle et ferme les sessions de la personne |
+| `npm run user:reset-2fa -- adresse` | Retire la double authentification d'une personne, après contrôle |
+| `npm run secrets:rotate` | Chiffre de nouveau avec la première clé de `APP_SECRETS` |
+| `npm run backup -- une` | Sauvegarde chiffrée, restaurée pour contrôle. Demande `BACKUP_SECRET` et `BACKUP_DIR` |
+| `node scripts/charge.mjs` | Test de charge, sur une base de test |
 | `npm run typecheck` | Contrôle les types |
 | `npm test` | Lance les tests. **Vide la base `TEST_DATABASE_URL`**, dont le nom doit finir par `_test` |
 
 ## Variables
 
-Toutes sont expliquées dans `.env.example`. `DATABASE_URL` et `CORS_ORIGINS` sont obligatoires. `TEST_DATABASE_URL` et `DEV_DB_PASSWORD` servent seulement sur votre machine.
+Toutes sont expliquées dans `.env.example`. `DATABASE_URL`, `CORS_ORIGINS`, `APP_SECRETS` et `SIMULATOR_SEED` sont obligatoires. `TEST_DATABASE_URL` et `DEV_DB_PASSWORD` servent seulement sur votre machine.
 
 ## Routes
 
-Les corps sont en JSON. La session est dans un cookie : depuis un navigateur, ajoutez `credentials: 'include'`.
+La description complète, au format OpenAPI, est générée par le serveur : `GET /v1/openapi.json`. Elle s'ouvre dans Swagger Editor ou Postman. Sa source est `src/docs.ts`.
 
-| Route | Accès | Rôle |
-| --- | --- | --- |
-| `GET /health/live`, `GET /health/ready` | Public | État du serveur, puis de la base |
-| `GET /v1/catalog` | Public | Formules, tailles, prix. Un prix `null` veut dire « Bientôt » |
-| `POST /v1/auth/register` | Public | `email`, `password`, `displayName`, `ageConfirmed: true` |
-| `POST /v1/auth/login` | Public | `email`, `password` |
-| `GET /v1/auth/me` | Connecté | Utilisateur en cours |
-| `POST /v1/auth/logout`, `POST /v1/auth/logout-all` | Connecté | Ferme cette session, ou toutes |
-| `POST /v1/auth/password` | Connecté | `currentPassword`, `newPassword` |
-| `POST /v1/accounts` | Connecté | `formula` (`deux`, `une`, `direct`) et `size`. Crée un essai et remplace celui en cours |
-| `GET /v1/accounts`, `GET /v1/accounts/:id` | Connecté | Ses propres comptes |
-| `POST /v1/orders` | Connecté | `offer`, par exemple `deux-50000` ou `bienvenue-50000`. Crée un brouillon, sans paiement |
-| `GET /v1/orders`, `POST /v1/orders/:id/cancel` | Connecté | Ses propres commandes |
-| `GET /v1/admin/users`, `GET /v1/admin/accounts` | admin, support | Listes avec `limit`, `offset` |
-| `PATCH /v1/admin/users/:id/role` | admin | `role` |
-| `PATCH /v1/admin/users/:id/status` | admin | `status` : `active` ou `suspended` |
-| `GET /v1/admin/audit-logs` | admin | `limit`, `before`, `action` |
+| Groupe | Contenu |
+| --- | --- |
+| `/health/*` | État du serveur, de la base et des tâches de fond |
+| `/v1/auth/*` | Inscription, connexion, e-mail, mot de passe, double authentification |
+| `/v1/catalog` | Formules, tailles, prix. Un prix `null` veut dire « Bientôt » |
+| `/v1/accounts/*` | Essais, comptes, positions, ordres, événements |
+| `/v1/orders/*`, `/v1/invoices/*` | Commandes, prix, paiement, rétractation, factures |
+| `/v1/webhooks/*` | Confirmations signées du prestataire de paiement |
+| `/v1/payouts`, `/v1/advantages`, `/v1/contests/*`, `/v1/tickets/*`, `/v1/notifications` | Versements, parrainage et VIP, concours, support, messages |
+| `/v1/admin/*` | Équipe. Les actions sensibles demandent le rôle admin et sont notées au journal |
+
+Les corps sont en JSON. La session est dans un cookie.
 
 Une erreur a toujours la forme `{ "error": { "code", "message", "details", "requestId" } }`.
 
 ## Base de données
 
-| Table | Contenu |
-| --- | --- |
-| `roles` | `trader`, `support`, `admin` |
-| `users` | Utilisateurs, un rôle chacun |
-| `sessions` | Empreinte du jeton, durée, révocation |
-| `account_rules` | Règles par formule, avec une version |
-| `offers` | Tailles et prix, y compris l'offre de bienvenue |
-| `simulated_accounts` | Comptes simulés, liés à un utilisateur et à une version des règles |
-| `orders` | Commandes d'achat, avec le prix copié |
-| `audit_logs` | Journal des actions |
+Les tables et leurs commentaires sont dans `src/db/schema.ts`.
 
-- `offers` s'ajoute aux tables demandées, pour que le prix vienne toujours du serveur.
 - Les montants sont en centimes et les pourcentages en points de base (100 = 1 %), sans nombre à virgule.
 - Un changement de règle ou de prix crée une nouvelle version. Les comptes et commandes existants gardent la leur.
-- La base refuse elle-même deux essais actifs, deux offres de bienvenue en cours pour un même compte utilisateur, un challenge sans commande et une commande payée sans référence de paiement.
+- Le journal, les événements des comptes et les factures sont en ajout seul. La base refuse elle-même une modification.
+- La base refuse aussi deux essais actifs, un challenge sans commande et un total versé au-dessus du plafond.
 
-## Sécurité
+## Règles de trading
 
-- **Sessions.** Jeton aléatoire de 256 bits dans un cookie `HttpOnly`, `SameSite=Lax`, et `Secure` avec préfixe `__Host-` en production. La base garde seulement son empreinte. Durée : 7 jours, 8 heures pour admin et support, arrêt après 24 heures sans activité.
-- **Droits.** Vérifiés à chaque demande dans la base. Changer un rôle ou suspendre une personne ferme ses sessions.
-- **Demandes venues d'un autre site.** CORS limité à `CORS_ORIGINS`, et contrôle de l'en-tête `Origin` sur toute modification.
-- **Limites.** 120 demandes par minute et par IP. Connexion : 5 essais par adresse e-mail et IP, 30 par IP, sur 15 minutes. Inscription : 10 par heure et par IP.
-- **Journal.** Ajout seul, protégé par la base. Il ne contient ni mot de passe, ni jeton, ni e-mail, mais il contient des adresses IP.
-- **Erreurs.** Aucun détail technique n'est envoyé au client.
+Le calcul est dans `src/trading/rules.ts`, sans base ni réseau. Le simulateur et TradeLocker l'utilisent tous les deux. Le simulateur rejoue le marché pas à pas depuis le dernier contrôle : une limite touchée pendant que personne ne regarde est donc vue.
 
-### Limites connues, à régler avant l'ouverture
+## Sécurité et mise en ligne
 
-- Pas de double authentification pour admin et support.
-- Pas de vérification d'e-mail ni de mot de passe oublié : il faut d'abord un service d'e-mail.
-- L'inscription révèle si une adresse a déjà un compte. La vérification par e-mail permettra de le corriger.
-- Les compteurs de limites sont en mémoire : ils repartent à zéro au redémarrage et ne sont pas partagés entre plusieurs serveurs.
-- L'offre de bienvenue est limitée par compte utilisateur, pas encore par personne : il faut la vérification d'identité.
-- Durée de conservation des adresses IP et suppression d'un compte à définir avec l'avocat.
-- Le compte PostgreSQL de l'API est aussi celui des migrations. En production, donner à l'API un compte sans droit de modifier les tables.
-
-## Mettre en production
-
-Rien n'est déployé. Le moment venu : `NODE_ENV=production`, HTTPS devant l'API, `TRUST_PROXY` égal au nombre réel de proxys, `CORS_ORIGINS` en https, base privée avec sauvegardes, secrets dans l'hébergeur. L'API et le site doivent partager le même domaine principal, par exemple `api.exemple.fr` et `exemple.fr`.
-Construire avec `npm ci && npm run build`, puis lancer `node dist/cli/migrate.js`, `node dist/cli/sync-catalog.js ../site/config.js` et `node dist/server.js`.
+Voir [`../SECURITY.md`](../SECURITY.md) et [`../DEPLOYMENT.md`](../DEPLOYMENT.md).

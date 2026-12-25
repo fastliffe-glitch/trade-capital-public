@@ -8,6 +8,8 @@
 - Montrer une image avant tout changement de style.
 - Le niveau attendu est celui de FTMO : écriture, taille du texte, finition. Ne pas copier ses textes ni son design.
 - Ordre voulu : finir tout le projet, puis créer la société.
+- Le parcours d'achat et d'essai suit les mêmes étapes que FTMO. Copier le parcours, jamais les textes ni le design.
+- Le travail se fait sur `production/platform-foundation`. Ne pas fusionner dans `main` sans son accord.
 
 ## Décisions validées
 
@@ -56,10 +58,14 @@ Site statique, sans installation ni compilation. Dans `site/` :
 - `app.js` : pages, essai gratuit, commande, assistant.
 - `index.html`, `style.css` : structure et style.
 - `legal.html` : textes légaux. Ses prix sont écrits à la main, donc à changer avec `config.js`.
+- `espace.html`, `espace.js` : espace client. `admin.html`, `admin.js` : administration. `commun.js`, `espace.css` : partagés par les deux. Tout y vient de l'API.
+- `env.js` : dit si l'API est là. Ne pas le changer : l'API envoie sa propre version.
 
 Dans Claude, `claude.use('db')` garde l'essai et `claude.use('sample')` fait répondre l'assistant. Ailleurs, l'essai reste dans le navigateur et l'assistant répond avec la FAQ. Un vrai site devra appeler une API d'IA depuis un serveur, jamais avec une clé dans le navigateur.
 
-Le backend de `backend/` est séparé : le site ne l'appelle pas encore. Lire `backend/README.md` avant d'y toucher. Après un changement de prix ou de règle dans `config.js`, lancer `npm run catalog:sync`. Avant chaque envoi qui touche `backend/`, lancer aussi `npm run typecheck` et `npm test` dans ce dossier.
+Quand l'API sert le site, l'essai, l'achat et le concours passent par `espace.html`. Sans API, le site garde son mode autonome : les deux doivent continuer à marcher. Lire `backend/README.md` avant de toucher au serveur. Après un changement de prix ou de règle dans `config.js`, lancer `npm run catalog:sync`. Avant chaque envoi qui touche `backend/`, lancer `npm run typecheck` et `npm test` dans ce dossier. Avant chaque envoi qui touche l'espace ou l'administration, lancer `tests/e2e.py`.
+
+Toute nouvelle route doit être décrite dans `backend/src/docs.ts` : un test le vérifie et essaie ses droits avec chaque rôle.
 
 Avant chaque envoi :
 
@@ -79,20 +85,17 @@ Le premier doit afficher `ok`. Les deux autres ne doivent afficher ni `ERR` ni `
 - Écrire « le moins cher du marché », « le meilleur », « revenu garanti », « compte réel » ou « capital confié ».
 - Mettre un prix barré ou un compte à rebours.
 - Citer « 80 % des gains » sans le plafond à côté, ou une taille de compte sans le mot « simulé ».
+- Accepter un paiement réel, une clé Stripe réelle ou un vrai compte de trading. Le verrou de `backend/src/config.ts` reste en place tant que `PRODUCTION_CHECKLIST.md` dit NO-GO.
+- Dire qu'une intégration marche alors qu'elle a seulement été essayée contre un faux serveur.
+- Donner à un agent automatique un droit sur les paiements ou les versements.
+- Utiliser `git add -A` : ajouter les fichiers par leur nom.
 - Mettre une clé, un mot de passe, une donnée personnelle, un budget ou un calcul de rentabilité dans ce dépôt : il est public.
 
-## Ce qui n'existe pas encore
+## Où en est le projet
 
-1. **Inscription, connexion et base de données.** Le site n'enregistre aucun client et aucune commande.
-2. **Outil d'administration** : comptes, versements, identité, concours, VIP.
-3. **Traduction** : le site est seulement en français, 21 langues sont voulues.
-4. **Support** : e-mail, chat en direct et WhatsApp.
-5. **Plateforme de trading** : Match-Trader à étudier d'abord, puis MetaTrader 5, cTrader, TradeLocker. Un contrat demande une société.
-6. **Paiement** : prestataire spécialisé à trouver. Stripe interdit le « funded prop trading ».
-7. **Société** : dernière étape.
-8. **Mise en ligne** : nom de domaine et hébergement.
+Comptes, essai, challenges, achat de test, versements, concours, support, administration, installation et sauvegardes existent et sont testés. Le détail, avec ce qui est simulé et ce qui manque, est dans `AUDIT.md`.
 
-Les points 1 à 3 peuvent avancer sans société.
+Il manque pour vendre : la société, l'avis écrit de l'avocat, un prestataire de paiement qui accepte l'activité, un essai avec le vrai TradeLocker puis son contrat, un prestataire d'identité, un hébergement et un audit extérieur. Sont aussi voulus : 21 langues, chat en direct et WhatsApp.
 
 ## Avant l'ouverture
 

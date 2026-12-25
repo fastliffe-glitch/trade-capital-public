@@ -1,0 +1,16 @@
+{
+	admin off
+}
+
+# HTTPS automatique : le certificat est demandé puis renouvelé par Caddy.
+{$DOMAIN} {
+	encode zstd gzip
+	log {
+		output stdout
+		format json
+	}
+	reverse_proxy api:3000 {
+		health_uri /health/ready
+		health_interval 10s
+	}
+}

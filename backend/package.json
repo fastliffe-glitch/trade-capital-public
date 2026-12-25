@@ -19,7 +19,9 @@
     "catalog:sync": "tsx --env-file-if-exists=.env src/cli/sync-catalog.ts",
     "user:role": "tsx --env-file-if-exists=.env src/cli/set-role.ts",
     "user:reset-2fa": "tsx --env-file-if-exists=.env src/cli/reset-2fa.ts",
+    "secrets:rotate": "tsx --env-file-if-exists=.env src/cli/rotate-secrets.ts",
     "env:init": "tsx src/cli/init-env.ts",
+    "backup": "tsx --env-file-if-exists=.env src/cli/backup.ts",
     "test": "vitest run"
   },
   "dependencies": {
@@ -33,6 +35,7 @@
     "fastify": "5.12.10",
     "nodemailer": "11.2.0",
     "pg": "8.23.1",
+    "pino": "10.4.0",
     "stripe": "23.4.0",
     "zod": "4.6.7"
   },

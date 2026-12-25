@@ -259,6 +259,15 @@ describe('paiement', () => {
     expect((await post('/v1/orders', u.cookie, { offer: 'bienvenue-50000' })).status).toBe(409);
   });
 
+  it("empêche un administrateur de se rembourser ou de se donner un bon", async () => {
+    const boss = await signUp(s.app, 'admin');
+    const { id } = await buy(s, boss.cookie);
+    expect((await post(`/v1/admin/orders/${id}/refund`, boss.cookie, { amountCents: 100, reason: 'pour moi' })).json.error.code).toBe('propre_demande');
+    const r = await post(`/v1/admin/orders/${id}/refund`, admin.cookie, { amountCents: 100, reason: 'demandé par un collègue' });
+    expect((await post(`/v1/admin/refunds/${r.json.refund.id}/review`, boss.cookie, { action: 'approve' })).status).toBe(409);
+    expect((await post(`/v1/admin/users/${boss.id}/vouchers`, boss.cookie, { percentBps: 10_000, reason: 'cadeau' })).status).toBe(409);
+  });
+
   it('garde un remboursement à relancer si le prestataire est en panne', async () => {
     const u = await signUp(s.app);
     const { id } = await buy(s, u.cookie);

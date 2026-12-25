@@ -297,8 +297,9 @@ export async function openRefund(tx: Executor, req: FastifyRequest, o: Order, am
 export async function approveRefund(ctx: Context, req: FastifyRequest, id: string, by: string) {
   const { db, payments: provider } = ctx;
   const r = await db.transaction(async (tx) => {
-    const [row] = await tx.select({ r: refunds, p: payments }).from(refunds).innerJoin(payments, eq(payments.id, refunds.paymentId)).where(eq(refunds.id, id)).for('update', { of: refunds });
+    const [row] = await tx.select({ r: refunds, p: payments, buyer: orders.userId }).from(refunds).innerJoin(payments, eq(payments.id, refunds.paymentId)).innerJoin(orders, eq(orders.id, refunds.orderId)).where(eq(refunds.id, id)).for('update', { of: refunds });
     if (!row) throw notFound();
+    if (row.buyer === by) throw new AppError(409, 'propre_demande', 'Vous ne pouvez pas traiter votre propre demande.');
     // « processing » est permis : c'est la reprise après une panne du prestataire, avec la même clé d'idempotence.
     if (row.r.status !== 'requested' && row.r.status !== 'processing') throw new AppError(409, 'deja_traite', 'Ce remboursement est déjà traité.');
     if (!provider || provider.name !== row.p.provider) throw new AppError(503, 'paiement_indisponible', "Le prestataire de ce paiement n'est pas configuré.");

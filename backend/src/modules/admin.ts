@@ -138,6 +138,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Context, guard: Guard) {
     const body = parse(voucherBody, req.body);
     const [u] = await db.select({ id: users.id }).from(users).where(eq(users.id, id));
     if (!u) throw notFound();
+    if (id === me(req).id) throw new AppError(409, 'propre_compte', 'Vous ne pouvez pas vous donner un bon.');
     if (body.offerCode && !(await db.select({ id: offers.id }).from(offers).where(and(eq(offers.code, body.offerCode), eq(offers.active, true), eq(offers.kind, 'standard'))))[0]) throw new AppError(400, 'offre_inconnue', "Cette offre n'existe pas.");
     await db.transaction(async (tx) => {
       const v = await grantVoucher(tx, id, { ...body, sourceKey: `admin:${req.id}` });
@@ -235,6 +236,7 @@ export function adminRoutes(app: FastifyInstance, ctx: Context, guard: Guard) {
     const r = await db.transaction(async (tx) => {
       const [o] = await tx.select().from(orders).where(eq(orders.id, id)).for('update');
       if (!o) throw notFound();
+      if (o.userId === me(req).id) throw new AppError(409, 'propre_demande', 'Vous ne pouvez pas rembourser votre propre commande.');
       return openRefund(tx, req, o, body.amountCents, body.reason, me(req).id);
     });
     return reply.status(201).send({ refund: { id: r.id, status: r.status, amountCents: r.amountCents } });

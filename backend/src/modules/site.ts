@@ -35,6 +35,8 @@ export function serveSite(app: FastifyInstance, ctx: Context) {
     allowedPath: (path) => path !== '/env.js' && /^\/([\w-]+\.(html|css|js|webp|png|svg|ico|txt))?$/.test(path),
     setHeaders: (res, path) => {
       res.header('content-security-policy', csp);
+      // Une version de test ne doit pas apparaître dans les moteurs de recherche.
+      if (ctx.config.APP_ENV !== 'production') res.header('x-robots-tag', 'noindex');
       res.header('cache-control', /\.(webp|png|svg|ico)$/.test(path) ? 'public, max-age=86400' : 'no-cache');
     },
   });

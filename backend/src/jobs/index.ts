@@ -95,16 +95,18 @@ async function cleanup(ctx: Context) {
 
 /** Cherche ce qui est bloqué. L'alerte se ferme seule quand le problème disparaît. */
 async function monitor(ctx: Context) {
-  const { rows } = await ctx.db.execute<{ mails: number; sync: number; refunds: number; pending: number }>(sql`select
+  const { rows } = await ctx.db.execute<{ mails: number; sync: number; refunds: number; pending: number; unsaved: boolean }>(sql`select
     (select count(*)::int from ${emails} where status = 'failed' and created_at > now() - interval '1 day') as mails,
     (select count(*)::int from ${accounts} where status = 'active' and sync_failures >= 5) as sync,
     (select count(*)::int from ${refunds} where status = 'processing' and updated_at < now() - interval '1 day') as refunds,
-    (select count(*)::int from ${emails} where status = 'pending' and created_at < now() - interval '15 minutes') as pending`);
+    (select count(*)::int from ${emails} where status = 'pending' and created_at < now() - interval '15 minutes') as pending,
+    not exists (select 1 from ${jobRuns} where job = 'sauvegarde' and last_ok_at > now() - interval '26 hours') as unsaved`);
   const r = rows[0]!;
   await watch(ctx, 'emails-perdus', r.mails > 0, `${r.mails} e-mail(s) abandonné(s) depuis 24 heures.`);
   await watch(ctx, 'emails-en-retard', r.pending > 0, `${r.pending} e-mail(s) attendent depuis plus de 15 minutes.`);
   await watch(ctx, 'synchronisation', r.sync > 0, `${r.sync} compte(s) TradeLocker ne répondent plus.`);
   await watch(ctx, 'remboursements', r.refunds > 0, `${r.refunds} remboursement(s) sans réponse du prestataire depuis 24 heures.`);
+  await watch(ctx, 'sauvegarde', r.unsaved && ctx.config.NODE_ENV === 'production', 'Aucune sauvegarde réussie depuis 26 heures.');
 }
 async function watch(ctx: Context, key: string, bad: boolean, message: string) {
   if (bad) await alert(ctx.db, ctx.config, key, message);

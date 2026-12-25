@@ -3,13 +3,15 @@
 Usage : python tests/e2e.py http://127.0.0.1:3100 /dossier/des/mails URL_POSTGRES [largeur] [dossier_captures]
 La base doit être une base de test : le script crée des clients et nomme un administrateur.
 """
-import glob, json, os, re, subprocess, sys, time
+import base64, glob, hashlib, hmac, json, os, re, struct, subprocess, sys, time
 from playwright.sync_api import sync_playwright, expect
 
 BASE, MAILS, DB = sys.argv[1:4]
 WIDTH = int(sys.argv[4]) if len(sys.argv) > 4 else 1280
 SHOTS = sys.argv[5] if len(sys.argv) > 5 else None
 STAMP = f"{int(time.time())}{WIDTH}"
+# Certificat local de Caddy, seulement pour un essai sur cette machine.
+LOCAL_TLS = BASE.startswith("https://localhost")
 PASSWORD = "phrase-de-test-9f2k"
 problems = []
 
@@ -29,10 +31,16 @@ def mail_link(address, kind):
     raise AssertionError(f"aucun e-mail {kind} pour {address}")
 
 
+def totp(secret):
+    """Le code à 6 chiffres d'une application comme Google Authenticator."""
+    h = hmac.new(base64.b32decode(secret), struct.pack(">Q", int(time.time()) // 30), hashlib.sha1).digest()
+    return f"{(struct.unpack('>I', h[h[-1] & 15:][:4])[0] & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
-        ctx = browser.new_context(viewport={"width": WIDTH, "height": 860}, device_scale_factor=2 if SHOTS else 1, locale="fr-FR", accept_downloads=True)
+        ctx = browser.new_context(viewport={"width": WIDTH, "height": 860}, device_scale_factor=2 if SHOTS else 1, locale="fr-FR", accept_downloads=True, ignore_https_errors=LOCAL_TLS)
         page = ctx.new_page()
         expect.set_options(timeout=10_000)
         page.set_default_timeout(10_000)
@@ -154,10 +162,28 @@ def main():
         if page.locator("#main img").count():
             problems.append("le texte d'un client est lu comme du HTML")
 
-        # 5. Administration : un client est refusé, puis la même personne devient administratrice.
+        # 5. Administration : un client est refusé, puis une autre personne devient administratrice.
         page.goto(f"{BASE}/admin.html")
         expect(page.locator("#main")).to_contain_text("réservée à l’équipe")
+        client = email
+        page.goto(f"{BASE}/espace.html#/profil")
+        if WIDTH < 1000:
+            page.locator("#burger").click()
+        page.get_by_role("button", name="Se déconnecter").click()
+        expect(page.locator("h1")).to_have_text("Se connecter")
+        open_("#/inscription", "Créer un compte")
+        email = register("alix")
+        expect(page.locator("h1")).not_to_have_text("Créer un compte")
+        page.goto(f"{BASE}/espace.html{mail_link(email, 'verifier')}")
+        expect(page.locator("h1")).to_have_text("Adresse vérifiée")
         sql(f"update users set role='admin' where email='{email}'")
+        open_("#/profil", "Profil")
+        page.get_by_role("button", name="Activer", exact=True).click()
+        secret = page.locator("#tfa .code").inner_text().replace(" ", "")
+        page.get_by_label("Code à 6 chiffres").fill(totp(secret))
+        page.get_by_role("button", name="Confirmer").click()
+        expect(page.locator("#tfa")).to_contain_text("demandé à chaque connexion")
+        used = int(time.time()) // 30
         page.goto(f"{BASE}/admin.html")
         expect(page.locator("h1")).to_have_text("Vue d'ensemble")
         look("admin")
@@ -184,13 +210,13 @@ def main():
         page.get_by_label("Raison, gardée au journal").fill("essai du bouton")
         page.get_by_role("button", name="Fermer le compte").click()
         expect(page.locator("#main")).to_contain_text("Fermé par notre équipe")
-        order = sql(f"select o.id from orders o join users u on u.id=o.user_id where u.email='{email}' and o.status='paid'")
+        order = sql(f"select o.id from orders o join users u on u.id=o.user_id where u.email='{client}' and o.status='paid'")
         page.goto(f"{BASE}/admin.html#/rembourser/{order}")
         page.get_by_label("Raison").fill("essai")
         page.get_by_role("button", name="Créer la demande").click()
-        page.locator("tr", has_text=email).get_by_role("button", name="Accepter").click()
+        page.locator("tr", has_text=client).get_by_role("button", name="Accepter").click()
         page.get_by_role("button", name="Confirmer ?").click()
-        page.goto(f"{BASE}/admin.html#/liste/refunds?search={email}")
+        page.goto(f"{BASE}/admin.html#/liste/refunds?search={client}")
         expect(page.locator("tbody")).to_contain_text("Effectué")
 
         # 6. Concours créé par l'équipe, puis versement demandé par une autre personne et payé par l'équipe.
@@ -204,7 +230,7 @@ def main():
         page.get_by_role("button", name="Créer", exact=True).click()
         expect(page.locator("tbody")).to_contain_text(contest)
         admin = page
-        page = browser.new_context(viewport={"width": WIDTH, "height": 860}, device_scale_factor=2 if SHOTS else 1, locale="fr-FR").new_page()
+        page = browser.new_context(viewport={"width": WIDTH, "height": 860}, device_scale_factor=2 if SHOTS else 1, locale="fr-FR", ignore_https_errors=LOCAL_TLS).new_page()
         page.on("pageerror", lambda e: problems.append(f"erreur {page.url} : {e}"))
         open_("#/inscription", "Créer un compte")
         trader = register("noa")
@@ -268,6 +294,11 @@ def main():
         page.get_by_role("button", name="Se connecter").click()
         expect(page.locator(".msg")).to_contain_text("incorrect")
         page.get_by_label("Mot de passe").fill("une-autre-phrase-8k2")
+        page.get_by_role("button", name="Se connecter").click()
+        expect(page.get_by_label("Code à 6 chiffres")).to_be_visible()
+        while int(time.time()) // 30 == used:  # un code ne sert qu'une fois
+            page.wait_for_timeout(500)
+        page.get_by_label("Code à 6 chiffres").fill(totp(secret))
         page.get_by_role("button", name="Se connecter").click()
         expect(page.locator("h1")).to_contain_text("Bonjour")
         browser.close()
