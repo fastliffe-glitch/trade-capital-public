@@ -4,6 +4,7 @@ import { BadSignature, type CheckoutInput, type PaymentEvent, type PaymentProvid
 /** Stripe en mode test seulement. La clé est contrôlée dans config.ts, et chaque notification réelle est refusée. */
 export class StripeProvider implements PaymentProvider {
   readonly name = 'stripe';
+  readonly methods = ['carte'] as const;
   readonly signatureHeader = 'stripe-signature';
   private readonly stripe: Stripe;
   constructor(key: string, private readonly webhookSecret: string, options: Stripe.StripeConfig = {}) {
@@ -15,6 +16,7 @@ export class StripeProvider implements PaymentProvider {
     const s = await this.stripe.checkout.sessions.create(
       {
         mode: 'payment',
+        allowed_payment_method_types: ['card'],
         locale: 'fr',
         customer_email: c.email,
         client_reference_id: c.orderId,

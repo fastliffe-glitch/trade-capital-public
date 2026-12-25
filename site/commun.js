@@ -28,7 +28,7 @@ export const time = at({ day: '2-digit', month: '2-digit', year: 'numeric', hour
 /* ---------- Mots affichés à la place des codes du serveur ---------- */
 export const words = {
   account: { active: 'Actif', passed: 'Réussi', failed: 'Perdu', closed: 'Terminé', pending: 'En attente' },
-  reason: { perte_totale: 'Perte maximale totale dépassée', perte_jour: 'Perte maximale du jour dépassée', attente_identite: 'Identité à vérifier', attente_validation: 'Contrôle du parcours par notre équipe', delai_retractation: 'Ouverture après les 14 jours de rétractation', attente_plateforme: 'Création sur la plateforme de trading', duree_terminee: 'Durée terminée', inactivite: 'Aucune position pendant la durée prévue', plafond_atteint: 'Total maximal versé', rembourse: 'Commande remboursée', remplace: 'Remplacé par un nouvel essai', admin: 'Fermé par notre équipe' },
+  reason: { perte_totale: 'Perte maximale totale dépassée', perte_jour: 'Perte maximale du jour dépassée', attente_identite: 'Identité à vérifier', attente_validation: 'Contrôle du parcours par notre équipe', delai_retractation: 'Ouverture après les 14 jours de rétractation', attente_plateforme: 'Création sur la plateforme de trading', duree_terminee: 'Durée terminée', inactivite: 'Aucune position pendant la durée prévue', plafond_atteint: 'Total maximal versé', rembourse: 'Commande remboursée', remplace: 'Remplacé par un nouvel essai', suppression: 'Compte client supprimé', admin: 'Fermé par notre équipe' },
   order: { draft: 'À compléter', awaiting_payment: 'Paiement en attente', paid: 'Payée', cancelled: 'Annulée', expired: 'Expirée', refunded: 'Remboursée' },
   payout: { requested: 'Contrôle en cours', approved: 'Accepté, paiement en préparation', rejected: 'Refusé', paid: 'Payé' },
   refund: { requested: 'Demandé', processing: 'En cours', succeeded: 'Effectué', failed: 'À relancer', rejected: 'Refusé' },
@@ -37,6 +37,8 @@ export const words = {
   close: { client: 'Fermée par vous', stop: 'Stop', objectif: 'Objectif', violation: 'Limite dépassée', plateforme: 'Fermée sur la plateforme', admin: 'Fermée par l’équipe', remplace: 'Essai remplacé', duree_terminee: 'Durée terminée', fin_concours: 'Fin du concours', rembourse: 'Remboursement', inactivite: 'Inactivité' },
   event: { cree: 'Compte créé', en_attente: 'En attente', ouvert: 'Compte ouvert', premiere_position: 'Première position', violation: 'Limite dépassée', ferme: 'Compte fermé', reussi: 'Étape réussie', solde: 'Solde modifié', versement_demande: 'Versement demandé', versement_paye: 'Versement payé', inactivite_prevenue: 'Avertissement d’inactivité', synchronisation_perdue: 'Plateforme injoignable', synchronisation_reprise: 'Plateforme de nouveau lue', positions_fermees_plateforme: 'Positions fermées sur la plateforme' },
 };
+words.method = { carte: 'Carte bancaire', paypal: 'PayPal', crypto: 'Crypto' };
+words.payoutKind = { 'usdt-tron': 'USDT, réseau Tron', 'usdc-polygon': 'USDC, réseau Polygon', 'usdc-ethereum': 'USDC, réseau Ethereum', virement: 'Virement bancaire (IBAN)' };
 export const word = (kind, code) => words[kind]?.[code] ?? code ?? '';
 
 /* ---------- API ---------- */

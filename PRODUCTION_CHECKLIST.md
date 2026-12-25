@@ -55,7 +55,7 @@ Pour ouvrir un jour les ventes, il faut écrire le fichier du prestataire réel 
 
 | Test | Commande | Résultat |
 | --- | --- | --- |
-| Serveur : unités, API, règles, droits, paiement, webhooks, synchronisation, pannes, sauvegarde | `npm test` | 126 réussis sur 126 |
+| Serveur : unités, API, règles, droits, paiement, webhooks, synchronisation, pannes, sauvegarde | `npm test` | 140 réussis sur 140 |
 | Types | `npm run typecheck` | Aucune erreur |
 | Dépendances | `npm audit --omit=dev` | 0 faille connue |
 | Règles du site | `node tests/regles.test.js` | `ok` |

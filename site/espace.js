@@ -1,4 +1,4 @@
-import { $, API, act, all, api, ApiError, candles, check, countrySelect, curve, date, empty, eur, field, fail, get, html, kpi, meter, num, onSubmit, pc, post, put, say, signed, status, table, time, usd, word } from './commun.js';
+import { $, API, act, all, api, ApiError, candles, check, countrySelect, curve, date, empty, eur, field, fail, get, html, kpi, meter, num, onSubmit, pc, post, put, say, signed, status, table, time, usd, word, words } from './commun.js';
 
 const main = $('main');
 let me = null;
@@ -8,15 +8,23 @@ let visit = 0;
 
 const go = (hash) => void (location.hash = hash);
 const every = (ms, action) => timers.push(setInterval(() => document.hidden || action(), ms));
+/** Ventes fermées : les prix et les règles restent visibles, et le client peut demander à être prévenu. */
+const closedBox = () => html`<div class="panel pale"><h2>Les ventes ne sont pas encore ouvertes</h2><p>${me.marketing ? 'C’est noté : un e-mail vous préviendra à l’ouverture.' : 'Vous pouvez comparer les formules et recevoir un e-mail le jour de l’ouverture, avec nos nouveautés.'}</p><div class="row">${me.marketing ? '' : html`<button class="btn s" type="button" id="tell">Me prévenir</button>`}<a class="btn s o" href="#/essai">Essai gratuit</a></div><p class="msg" role="status"></p></div>`;
+const methodNotes = { carte: 'Visa ou Mastercard.', paypal: 'Avec votre compte PayPal.', crypto: 'Envoyez le montant exact depuis votre portefeuille.' };
 const names = { deux: '2 étapes', une: '1 étape', direct: 'Instant' };
 const k = (v) => `${v / 1000}K`;
 const nl = (s) => String(s).slice(0, 8).toUpperCase();
+
+/** Mot de passe, et code si la double authentification est active : demandés avant une action sensible. */
+const proof = () => html`${field('Mot de passe actuel', 'currentPassword', html`type="password" autocomplete="current-password" required`)}${me.twoFactor ? field('Code', 'code', html`autocomplete="one-time-code" maxlength="19" required`, 'Le code de votre application, ou un code de secours.') : ''}`;
+const proofOf = (b) => ({ currentPassword: b.currentPassword, ...(b.code && { code: b.code }) });
+const codesBox = (codes) => html`<h2>Vos codes de secours</h2><p>Gardez-les hors de votre téléphone. Chacun remplace une fois le code de l'application. Ils ne seront plus affichés.</p><p class="code sm">${codes.map((c) => html`${c}<br>`)}</p><div><button class="btn s" type="button" data-again>J'ai noté mes codes</button></div>`;
 
 /* ---------- Pages sans connexion ---------- */
 const publicPages = {
   connexion: {
     title: 'Se connecter',
-    view: () => html`<h1>Se connecter</h1><form class="form" id="f">${field('Adresse e-mail', 'email', html`type="email" autocomplete="email" required`)}${field('Mot de passe', 'password', html`type="password" autocomplete="current-password" required`)}<div id="code" hidden>${field('Code à 6 chiffres', 'code', html`inputmode="numeric" autocomplete="one-time-code" maxlength="6"`, 'Ouvrez votre application de double authentification.')}</div><button class="btn full">Se connecter</button><p class="msg" role="status"></p></form><p><a href="#/mot-de-passe-oublie">Mot de passe oublié</a></p><p class="soft">Pas encore de compte ? <a href="#/inscription">Créer un compte</a></p>`,
+    view: () => html`<h1>Se connecter</h1><form class="form" id="f">${field('Adresse e-mail', 'email', html`type="email" autocomplete="email" required`)}${field('Mot de passe', 'password', html`type="password" autocomplete="current-password" required`)}<div id="code" hidden>${field('Code', 'code', html`autocomplete="one-time-code" maxlength="19"`, 'Le code à 6 chiffres de votre application, ou un code de secours.')}</div><button class="btn full">Se connecter</button><p class="msg" role="status"></p></form><p><a href="#/mot-de-passe-oublie">Mot de passe oublié</a></p><p class="soft">Pas encore de compte ? <a href="#/inscription">Créer un compte</a></p>`,
     bind: () =>
       onSubmit($('f'), async ({ code, ...body }) => {
         try {
@@ -49,10 +57,15 @@ const publicPages = {
     view: () => html`<h1>Nouveau mot de passe</h1><form class="form" id="f">${field('Mot de passe', 'password', html`type="password" autocomplete="new-password" minlength="12" required`, '12 caractères au moins.')}<button class="btn full">Enregistrer</button><p class="msg" role="status"></p></form>`,
     bind: (token) => onSubmit($('f'), async (b) => (await post('/v1/auth/password/reset', { token, password: b.password }), go('/connexion'))),
   },
+  'nouvelle-adresse': {
+    title: 'Nouvelle adresse',
+    load: async (token) => (await post('/v1/auth/change-email', { token }).then(() => (me = null), (e) => ({ error: e.message }))) ?? {},
+    view: ({ error }) => (error ? html`<h1>Lien non valable</h1><p class="soft">${error}</p><p><a class="btn" href="#/">Ouvrir mon espace</a></p>` : html`<h1>Adresse changée</h1><p class="soft">Connectez-vous avec votre nouvelle adresse. Vos appareils ont été déconnectés.</p><p><a class="btn" href="#/connexion">Se connecter</a></p>`),
+  },
   verifier: {
     title: 'Adresse vérifiée',
     load: async (token) => (await post('/v1/auth/verify-email', { token }).then(() => (me = null), (e) => ({ error: e.message }))) ?? {},
-    view: ({ error }) => (error ? html`<h1>Lien non valable</h1><p class="soft">${error}</p><p><a class="btn" href="#/">Ouvrir mon espace</a></p>` : html`<h1>Adresse vérifiée</h1><p class="soft">Vous pouvez lancer un essai gratuit ou choisir un challenge.</p><p><a class="btn" href="#/">Continuer</a></p>`),
+    view: ({ error }) => (error ? html`<h1>Lien non valable</h1><p class="soft">${error}</p><p><a class="btn" href="#/">Ouvrir mon espace</a></p>` : html`<h1>Adresse vérifiée</h1><p class="soft">Vous pouvez lancer votre essai gratuit.</p><p><a class="btn" href="#/">Continuer</a></p>`),
   },
 };
 
@@ -104,9 +117,9 @@ const pages = {
     },
     view: ({ catalog: c, first, wanted }) => {
       const welcome = c.offers.find((o) => o.kind === 'welcome');
-      return html`<h1>Nouveau challenge</h1>${me.emailVerified ? '' : verifyBox()}${c.salesOpen ? '' : html`<p class="panel">Les ventes ne sont pas ouvertes. Vous pouvez préparer votre commande, mais pas la payer.</p>`}${
-        first && welcome ? html`<div class="offer"><div><h3>Votre premier challenge</h3><p class="oline">${usd(welcome.simulatedSize)} simulés pour ${eur(welcome.priceCents)}</p><p class="fine">2 étapes, une fois par personne, identité vérifiée avant l'ouverture. Gains versés limités à ${usd(welcome.payoutCap)} au total, puis le compte ferme.</p></div><button class="btn" type="button" data-offer="${welcome.code}">Profiter de l'offre</button></div>` : ''
-      }<div class="grid g21"><form class="panel" id="f"><h2>Choisissez votre compte</h2>${chooser(c, false, wanted)}<div class="price" id="price"></div><button class="btn full" id="buy">Continuer</button><p class="msg" role="status"></p></form><div class="panel"><h2>Les règles</h2><div id="rules"></div></div></div>`;
+      return html`<h1>Nouveau challenge</h1>${me.emailVerified ? '' : verifyBox()}${c.salesOpen ? '' : closedBox()}${
+        first && welcome ? html`<div class="offer"><div><h3>Votre premier challenge</h3><p class="oline">${usd(welcome.simulatedSize)} simulés pour ${eur(welcome.priceCents)}</p><p class="fine">2 étapes, une fois par personne, identité vérifiée avant l'ouverture. Gains versés limités à ${usd(welcome.payoutCap)} au total, puis le compte ferme.</p></div>${c.salesOpen ? html`<button class="btn" type="button" data-offer="${welcome.code}">Profiter de l'offre</button>` : ''}</div>` : ''
+      }<div class="grid g21"><form class="panel" id="f"><h2>Choisissez votre compte</h2>${chooser(c, false, wanted)}<div class="price" id="price"></div><button class="btn full" id="buy" ${c.salesOpen ? '' : html`hidden`}>Continuer</button><p class="msg" role="status"></p></form><div class="panel"><h2>Les règles</h2><div id="rules"></div></div></div>`;
     },
     bind: (code, { catalog: c, wanted, first }) => {
       const f = $('f');
@@ -117,21 +130,22 @@ const pages = {
         put($('price'), html`<div><span>Compte simulé ${usd(o.simulatedSize)}</span><b class="num">${o.priceCents === null ? 'Bientôt' : eur(o.priceCents)}</b></div><span>${o.priceCents === null ? 'Pas encore en vente' : 'Payé une fois'}</span>`);
         $('buy').disabled = o.priceCents === null;
       });
+      $('tell')?.addEventListener('click', (e) => act(e.target, async () => (await api('PATCH', '/v1/profile', { marketing: true }), (me = null), render())));
       onSubmit(f, () => start(pick(c, f).code));
       all('[data-offer]').forEach((b) => b.addEventListener('click', () => act(b, () => start(b.dataset.offer))));
       // Arrivée depuis le site avec l'offre de bienvenue déjà choisie.
-      if (wanted?.kind === 'welcome' && first && me.emailVerified) act(all('[data-offer]')[0], () => start(code));
+      if (c.salesOpen && wanted?.kind === 'welcome' && first && me.emailVerified) act(all('[data-offer]')[0], () => start(code));
     },
   },
 
   commande: {
     title: 'Ma commande',
     load: async (id) => ({ ...(await get(`/v1/orders/${id}`)), adv: await get('/v1/advantages'), c: await offers() }),
-    view: ({ order: o, platforms, adv, c, identityRequired, payment }) => {
+    view: ({ order: o, platforms, methods, adv, c, identityRequired, payment }) => {
       if (o.status !== 'draft' && o.status !== 'awaiting_payment') return html`<h1>Commande ${nl(o.id)}</h1><div class="panel"><p>Cette commande est ${word('order', o.status).toLowerCase()}.</p><div><a class="btn s" href="#/commandes">Voir mes commandes</a></div></div>`;
       const usable = adv.vouchers.filter((v) => v.usable && (!v.offerCode || v.offerCode === o.offer));
       const offer = c.offers.find((x) => x.code === o.offer);
-      return html`<h1>Votre commande</h1>${payment?.status === 'failed' ? html`<p class="neg" role="status">Le paiement a été refusé. Vous pouvez essayer de nouveau.</p>` : ''}<form class="grid g21" id="f"><div class="grid"><div class="panel"><h2>Plateforme de trading</h2><div class="v">${platforms.map((p, i) => html`<label class="check"><input type="radio" name="platform" value="${p}" ${i ? '' : html`checked`}><span><b>${p === 'tradelocker' ? 'TradeLocker, compte de démonstration' : 'Simulateur Trade Capital'}</b><br><span class="soft">${p === 'tradelocker' ? 'Votre compte est créé par notre équipe, puis relié.' : 'Marché fictif, utilisé seulement pour les essais du projet.'}</span></span></label>`)}</div></div><div class="panel"><h2>Facturation</h2><div class="fields">${field('Prénom', 'firstName', html`autocomplete="given-name" required maxlength="60"`)}${field('Nom', 'lastName', html`autocomplete="family-name" required maxlength="60"`)}<div class="all">${field('Adresse', 'address', html`autocomplete="street-address" required maxlength="200"`)}</div>${field('Code postal', 'postalCode', html`autocomplete="postal-code" required maxlength="20"`)}${field('Ville', 'city', html`autocomplete="address-level2" required maxlength="80"`)}<div class="all">${countrySelect(me.country)}</div></div></div>${
+      return html`<h1>Votre commande</h1>${payment?.status === 'failed' ? html`<p class="neg" role="status">Le paiement a été refusé. Vous pouvez essayer de nouveau.</p>` : ''}<form class="grid g21" id="f"><div class="grid"><div class="panel"><h2>Plateforme de trading</h2><div class="v">${platforms.map((p, i) => html`<label class="check"><input type="radio" name="platform" value="${p}" ${i ? '' : html`checked`}><span><b>${p === 'tradelocker' ? 'TradeLocker, compte de démonstration' : 'Simulateur Trade Capital'}</b><br><span class="soft">${p === 'tradelocker' ? 'Votre compte est créé par notre équipe, puis relié.' : 'Marché fictif, utilisé seulement pour les essais du projet.'}</span></span></label>`)}</div></div>${methods.length ? html`<div class="panel"><h2>Moyen de paiement</h2><div class="v">${methods.map((m) => html`<label class="check"><input type="radio" name="method" value="${m}" ${m === (payment?.method ?? methods[0]) ? html`checked` : ''}><span><b>${word('method', m)}</b><br><span class="soft">${methodNotes[m]}</span></span></label>`)}</div></div>` : ''}<div class="panel"><h2>Facturation</h2><div class="fields">${field('Prénom', 'firstName', html`autocomplete="given-name" required maxlength="60"`)}${field('Nom', 'lastName', html`autocomplete="family-name" required maxlength="60"`)}<div class="all">${field('Adresse', 'address', html`autocomplete="street-address" required maxlength="200"`)}</div>${field('Code postal', 'postalCode', html`autocomplete="postal-code" required maxlength="20"`)}${field('Ville', 'city', html`autocomplete="address-level2" required maxlength="80"`)}<div class="all">${countrySelect(me.country)}</div></div></div>${
         o.kind === 'welcome' ? '' : html`<div class="panel"><h2>Réduction</h2>${usable.length ? html`<label class="field">Mes bons<select name="voucherId"><option value="">Aucun</option>${usable.map((v) => html`<option value="${v.id}">${v.percentBps === 10000 ? 'Challenge offert' : `${pc(v.percentBps)} de réduction`}</option>`)}</select></label>` : ''}${field('Code de parrainage', 'referralCode', html`maxlength="8" autocomplete="off"`)}<div><button class="btn s o" type="button" id="apply">Appliquer</button></div><p class="fine" id="dmsg" role="status"></p></div>`
       }</div><div class="panel"><h2>${o.label}</h2>${ruleList(offer)}<div class="price"><div><span>Total TTC, payé une fois</span><b class="num" id="total">${eur(o.amountCents)}</b></div></div><p class="small">Total versé limité à ${usd(offer.payoutCap)}, puis le compte ferme. Vous pouvez perdre la totalité du prix payé.${identityRequired ? ' Votre identité sera vérifiée avant l’ouverture du compte.' : ''}</p>${check('acceptTerms', html`J'accepte les <a href="index.html#legal" target="_blank" rel="noopener">conditions et les règles du challenge</a>.`)}${check('understandSimulated', 'Je comprends que le compte est simulé et que je peux perdre le prix payé.')}${check('earlyStart', 'Je veux commencer tout de suite. Si je change d’avis dans les 14 jours, une partie du prix sera gardée pour les jours tradés.', false)}<button class="btn full" ${o.paymentAvailable ? '' : html`disabled`}>Commander et payer</button><p class="msg" role="status"></p><p class="fine">${o.paymentAvailable ? 'Paiement de TEST : aucun argent réel n’est débité.' : 'Le paiement n’est pas ouvert.'}</p><button class="btn text" type="button" id="cancel">Annuler cette commande</button></div></form>`;
     },
@@ -158,8 +172,8 @@ const pages = {
       f.elements.voucherId?.addEventListener('change', quote);
       $('cancel').addEventListener('click', (e) => act(e.target, async () => (await post(`/v1/orders/${id}/cancel`), go('/acheter'))));
       onSubmit(f, async (b) => {
-        const { platform, firstName, lastName, address, postalCode, city, country } = b;
-        const { url } = await post(`/v1/orders/${id}/checkout`, { platform, billing: { firstName, lastName, address, postalCode, city, country }, acceptTerms: true, understandSimulated: true, earlyStart: b.earlyStart === 'on', ...discount() });
+        const { platform, method, firstName, lastName, address, postalCode, city, country } = b;
+        const { url } = await post(`/v1/orders/${id}/checkout`, { platform, method: method ?? 'carte', billing: { firstName, lastName, address, postalCode, city, country }, acceptTerms: true, understandSimulated: true, earlyStart: b.earlyStart === 'on', ...discount() });
         // Seule l'adresse donnée par le serveur est suivie, et seulement vers une vraie page web.
         if (/^https?:\/\//.test(url)) location.href = url;
       });
@@ -189,13 +203,16 @@ const pages = {
 
   versements: {
     title: 'Versements',
-    load: async () => ({ ...(await get('/v1/payouts')), list: (await get('/v1/accounts')).accounts }),
-    view: ({ available, payouts, list }) => html`<h1>Versements</h1>${
+    load: async () => ({ ...(await get('/v1/payouts')), list: (await get('/v1/accounts')).accounts, method: (await get('/v1/profile/payout-method')).method }),
+    view: ({ available, payouts, list, method }) => html`<h1>Versements</h1>${
       available.length
         ? html`<div class="grid g2">${available.map((q) => html`<div class="panel"><h2>${list.find((a) => a.id === q.accountId)?.label}</h2>${kpi([['Gain simulé', usd(q.gain)], ['Versement possible', usd(q.amount)], ['Reste avant le plafond', usd(q.remainingCap)]])}<p class="soft">${q.blocker ?? 'Tout est en ordre. Pendant le contrôle, le trading est arrêté sur ce compte.'}</p><div><button class="btn" type="button" data-payout="${q.accountId}" ${q.blocker ? html`disabled` : ''}>Demander ${q.blocker ? 'un versement' : usd(q.amount)}</button></div><p class="msg" role="status"></p></div>`)}</div>`
         : html`<div class="panel"><p>Les versements concernent les comptes récompensés, après la réussite d'un challenge. La première demande est possible 14 jours après la première position.</p></div>`
-    }<h2>Historique</h2><div class="panel">${table([['Date', (p) => date(p.createdAt)], ['Gain simulé', (p) => usd(p.gain)], ['Versement', (p) => html`<b>${usd(p.amount)}</b>`], ['État', (p) => status('payout', p.status)], ['Note', (p) => p.note ?? '']], payouts, 'Aucune demande pour le moment.')}</div>`,
-    bind: () => all('[data-payout]').forEach((b) => b.addEventListener('click', () => act(b, async () => (await post('/v1/payouts', { accountId: b.dataset.payout }), render())))),
+    }<form class="panel" id="m"><h2>Où recevoir vos versements</h2><p>${method ? html`${word('payoutKind', method.kind)}, <b>${method.address}</b>, au nom de ${method.holder}.` : 'Rien n’est encore choisi.'}</p><details ${method ? '' : html`open`}><summary>${method ? 'Changer' : 'Choisir'}</summary><div class="form"><label class="field">Moyen<select name="kind">${Object.entries(words.payoutKind).map(([key, label]) => html`<option value="${key}">${label}</option>`)}</select></label>${field('Adresse ou IBAN', 'address', html`autocomplete="off" spellcheck="false" maxlength="120" required`, 'Copiez-la, ne la tapez pas. Un envoi vers une mauvaise adresse ne se récupère pas.')}${field('Nom du titulaire', 'holder', html`autocomplete="name" minlength="2" maxlength="120" required`, 'Le compte ou le portefeuille doit être à votre nom.')}${proof()}<div><button class="btn s">Enregistrer</button></div></div></details><p class="msg" role="status"></p></form><h2>Historique</h2><div class="panel">${table([['Date', (p) => date(p.createdAt)], ['Gain simulé', (p) => usd(p.gain)], ['Versement', (p) => html`<b>${usd(p.amount)}</b>`], ['État', (p) => status('payout', p.status)], ['Note', (p) => p.note ?? '']], payouts, 'Aucune demande pour le moment.')}</div>`,
+    bind: () => {
+      all('[data-payout]').forEach((b) => b.addEventListener('click', () => act(b, async () => (await post('/v1/payouts', { accountId: b.dataset.payout }), render()))));
+      onSubmit($('m'), async (b) => (await post('/v1/profile/payout-method', { ...proofOf(b), method: { kind: b.kind, address: b.address, holder: b.holder } }), render()));
+    },
   },
 
   commandes: {
@@ -261,12 +278,34 @@ const pages = {
   profil: {
     title: 'Profil et sécurité',
     load: () => get('/v1/profile'),
-    view: ({ profile: p }) => html`<h1>Profil et sécurité</h1><div class="grid g2"><form class="panel" id="f"><h2>Profil</h2>${field('Nom affiché', 'displayName', html`value="${p.displayName}" required maxlength="60"`)}<label class="field">Adresse e-mail<input value="${p.email}" disabled></label>${countrySelect(p.country)}<label class="check"><input type="checkbox" name="marketing" ${p.marketing ? html`checked` : ''}><span>Recevoir les nouveautés par e-mail</span></label><button class="btn s">Enregistrer</button><p class="msg" role="status"></p></form><div class="panel"><h2>Identité</h2><p>${status('identity', p.identityStatus)}</p><p class="soft">Elle est demandée avant l'ouverture du compte de bienvenue ou d'un compte récompensé, et avant tout versement. Notre équipe vous écrit quand elle est nécessaire. N'envoyez aucun document sans cette demande.</p></div><div class="panel" id="tfa"><h2>Double authentification</h2>${p.twoFactor ? html`<p>${status('account', 'active')}</p><p class="soft">Un code de votre téléphone est demandé à chaque connexion.</p>` : html`<p class="soft">Un code de votre téléphone est demandé en plus du mot de passe. C'est la meilleure protection de votre compte.</p><div><button class="btn s" type="button" id="setup">Activer</button></div>`}<p class="msg" role="status"></p></div><form class="panel" id="pw"><h2>Mot de passe</h2>${field('Mot de passe actuel', 'currentPassword', html`type="password" autocomplete="current-password" required`)}${field('Nouveau mot de passe', 'newPassword', html`type="password" autocomplete="new-password" minlength="12" required`, '12 caractères au moins. Vos autres appareils seront déconnectés.')}<button class="btn s">Changer</button><p class="msg" role="status"></p></form><form class="panel" id="block"><h2>Faire une pause</h2><p class="soft">Bloquez vos propres achats de challenges. Ce blocage ne peut pas être raccourci.</p>${p.purchasesBlockedUntil && new Date(p.purchasesBlockedUntil) > new Date() ? html`<p>Achats bloqués jusqu'au ${date(p.purchasesBlockedUntil)}.</p>` : ''}<label class="field">Durée<select name="days"><option value="7">7 jours</option><option value="30">30 jours</option><option value="90">90 jours</option><option value="365">1 an</option></select></label><button class="btn s o">Bloquer mes achats</button><p class="msg" role="status"></p></form><div class="panel"><h2>Sessions</h2><p class="soft">Déconnectez tous les appareils, y compris celui-ci.</p><div><button class="btn s o" type="button" id="all">Tout déconnecter</button></div><p class="msg" role="status"></p></div></div>`,
+    view: ({ profile: p }) => html`<h1>Profil et sécurité</h1><div class="grid g2"><form class="panel" id="f"><h2>Profil</h2>${field('Nom affiché', 'displayName', html`value="${p.displayName}" required maxlength="60"`)}${countrySelect(p.country)}<label class="check"><input type="checkbox" name="marketing" ${p.marketing ? html`checked` : ''}><span>Recevoir les nouveautés par e-mail</span></label><button class="btn s">Enregistrer</button><p class="msg" role="status"></p></form><form class="panel" id="mail"><h2>Adresse e-mail</h2><p>${p.email}</p><details><summary>Changer d'adresse</summary><div class="form">${field('Nouvelle adresse', 'newEmail', html`type="email" autocomplete="email" required`)}${proof()}<div><button class="btn s">Envoyer le lien</button></div></div></details><p class="msg" role="status"></p></form><div class="panel"><h2>Identité</h2><p>${status('identity', p.identityStatus)}</p><p class="soft">Elle est demandée avant l'ouverture du compte de bienvenue ou d'un compte récompensé, et avant tout versement. Notre équipe vous écrit quand elle est nécessaire. N'envoyez aucun document sans cette demande.</p></div><div class="panel" id="tfa"><h2>Double authentification</h2>${p.twoFactor ? html`<p>${status('account', 'active')}</p><p class="soft">Un code de votre téléphone est demandé à chaque connexion.</p><details><summary>Refaire mes codes de secours</summary><form class="form" id="codes"><p class="soft">Les anciens ne marcheront plus.</p>${proof()}<div><button class="btn s">Créer dix codes</button></div><p class="msg" role="status"></p></form></details>` : html`<p class="soft">Un code de votre téléphone est demandé en plus du mot de passe. C'est la meilleure protection de votre compte.</p><div><button class="btn s" type="button" id="setup">Activer</button></div>`}<p class="msg" role="status"></p></div><form class="panel" id="pw"><h2>Mot de passe</h2>${field('Mot de passe actuel', 'currentPassword', html`type="password" autocomplete="current-password" required`)}${field('Nouveau mot de passe', 'newPassword', html`type="password" autocomplete="new-password" minlength="12" required`, '12 caractères au moins. Vos autres appareils seront déconnectés.')}<button class="btn s">Changer</button><p class="msg" role="status"></p></form><form class="panel" id="block"><h2>Faire une pause</h2><p class="soft">Bloquez vos propres achats de challenges. Ce blocage ne peut pas être raccourci.</p>${p.purchasesBlockedUntil && new Date(p.purchasesBlockedUntil) > new Date() ? html`<p>Achats bloqués jusqu'au ${date(p.purchasesBlockedUntil)}.</p>` : ''}<label class="field">Durée<select name="days"><option value="7">7 jours</option><option value="30">30 jours</option><option value="90">90 jours</option><option value="365">1 an</option></select></label><button class="btn s o">Bloquer mes achats</button><p class="msg" role="status"></p></form><div class="panel"><h2>Sessions</h2><p class="soft">Déconnectez tous les appareils, y compris celui-ci.</p><div><button class="btn s o" type="button" id="all">Tout déconnecter</button></div><p class="msg" role="status"></p></div><form class="panel" id="data"><h2>Mes données</h2><p class="soft">Téléchargez une copie de tout ce que nous avons sur vous.</p><details><summary>Demander ma copie</summary><div class="form">${proof()}<div><button class="btn s">Télécharger</button></div></div></details><p class="msg" role="status"></p></form>${me.role === 'trader' ? html`<form class="panel" id="del"><h2>Supprimer mon compte</h2><p class="soft">Vos comptes simulés s'arrêtent et vos données personnelles sont effacées. Seules les factures restent, le temps imposé par la loi.</p><details><summary>Supprimer</summary><div class="form">${proof()}${check('sure', 'Je comprends que c’est définitif.')}<div><button class="btn s o">Supprimer définitivement</button></div></div></details><p class="msg" role="status"></p></form>` : ''}</div>`,
     bind: () => {
       onSubmit($('f'), async (b) => {
         await api('PATCH', '/v1/profile', { displayName: b.displayName, country: b.country, marketing: b.marketing === 'on' });
         me = null;
         return 'Profil enregistré.';
+      });
+      const showCodes = (codes) => {
+        put($('tfa'), codesBox(codes));
+        $('tfa').querySelector('[data-again]').addEventListener('click', () => ((me = null), render()));
+      };
+      onSubmit($('mail'), async (b, _v, form) => {
+        const { message } = await post('/v1/profile/email', { ...proofOf(b), newEmail: b.newEmail });
+        form.reset();
+        return message;
+      });
+      if ($('codes')) onSubmit($('codes'), async (b) => showCodes((await post('/v1/auth/2fa/backup-codes', proofOf(b))).backupCodes));
+      onSubmit($('data'), async (b, _v, form) => {
+        const url = URL.createObjectURL(new Blob([JSON.stringify(await post('/v1/profile/export', proofOf(b)), null, 2)], { type: 'application/json' }));
+        Object.assign(document.createElement('a'), { href: url, download: 'mes-donnees-trade-capital.json' }).click();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        form.reset();
+        return 'Copie téléchargée.';
+      });
+      if ($('del')) onSubmit($('del'), async (b) => {
+        await post('/v1/profile/delete', { ...proofOf(b), sure: true });
+        me = null;
+        location.href = 'index.html';
       });
       onSubmit($('pw'), async (b, _v, form) => (await post('/v1/auth/password', b), form.reset(), 'Mot de passe changé.'));
       onSubmit($('block'), async (b) => (await post('/v1/profile/block-purchases', { days: Number(b.days) }), render()));
@@ -275,7 +314,7 @@ const pages = {
         act(e.target, async () => {
           const { secret, uri } = await post('/v1/auth/2fa/setup');
           put($('tfa'), html`<h2>Double authentification</h2><p>1. Ajoutez cette clé dans votre application de codes, ou <a href="${uri}">ouvrez-la sur ce téléphone</a>.</p><p class="code sm">${secret.match(/.{1,4}/g).join(' ')}</p><p>2. Entrez le code affiché.</p><form class="form" id="codef">${field('Code à 6 chiffres', 'code', html`inputmode="numeric" autocomplete="one-time-code" maxlength="6" required`)}<div><button class="btn s">Confirmer</button></div><p class="msg" role="status"></p></form><p class="fine">Gardez la clé dans un endroit sûr : elle sert aussi si vous changez de téléphone.</p>`);
-          onSubmit($('codef'), async (b) => (await post('/v1/auth/2fa/enable', b), (me = null), render()));
+          onSubmit($('codef'), async (b) => showCodes((await post('/v1/auth/2fa/enable', b)).backupCodes));
         }),
       );
     },

@@ -16,6 +16,7 @@ export const accountStatus = pgEnum('account_status', ['active', 'passed', 'fail
 export const orderStatus = pgEnum('order_status', ['draft', 'awaiting_payment', 'paid', 'cancelled', 'expired', 'refunded']);
 
 export const identityStatus = pgEnum('identity_status', ['none', 'pending', 'verified', 'rejected']);
+export const paymentMethod = pgEnum('payment_method', ['carte', 'paypal', 'crypto']);
 export const paymentStatus = pgEnum('payment_status', ['created', 'succeeded', 'failed', 'expired', 'refunded']);
 export const refundStatus = pgEnum('refund_status', ['requested', 'processing', 'succeeded', 'failed', 'rejected']);
 export const payoutStatus = pgEnum('payout_status', ['requested', 'approved', 'rejected', 'paid']);
@@ -64,6 +65,10 @@ export const users = pgTable(
     totpSecret: text('totp_secret'),
     totpEnabledAt: instant('totp_enabled_at'),
     totpLastStep: bigint('totp_last_step', { mode: 'number' }),
+    /** Où verser ses gains, chiffré avec APP_SECRETS : adresse crypto ou IBAN. */
+    payoutMethod: text('payout_method'),
+    /** Rempli quand la personne supprime son compte. Ses données personnelles sont alors effacées de cette ligne. */
+    deletedAt: instant('deleted_at'),
     createdAt: instant('created_at').notNull().defaultNow(),
     updatedAt: instant('updated_at').notNull().defaultNow(),
   },
@@ -278,11 +283,25 @@ export const emailTokens = pgTable(
     kind: text('kind').notNull(),
     /** Empreinte SHA-256. Le lien complet n'existe que dans l'e-mail. */
     tokenHash: text('token_hash').notNull().unique(),
+    /** Nouvelle adresse demandée, seulement pour change_email. */
+    newEmail: text('new_email'),
     expiresAt: instant('expires_at').notNull(),
     usedAt: instant('used_at'),
     createdAt: instant('created_at').notNull().defaultNow(),
   },
   (t) => [index('email_tokens_user_idx').on(t.userId, t.kind)],
+);
+
+/** Codes de secours de la double authentification. Chacun sert une seule fois. */
+export const backupCodes = pgTable(
+  'backup_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    usedAt: instant('used_at'),
+  },
+  (t) => [uniqueIndex('backup_codes_key').on(t.userId, t.codeHash)],
 );
 
 /** File d'envoi. Le contenu est effacé dès que l'e-mail est parti, car il peut contenir un lien secret. */
@@ -326,6 +345,7 @@ export const payments = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     orderId: uuid('order_id').notNull().references(() => orders.id),
     provider: text('provider').notNull(),
+    method: paymentMethod('method').notNull().default('carte'),
     checkoutId: text('checkout_id'),
     reference: text('reference'),
     url: text('url'),
@@ -509,6 +529,8 @@ export const payoutRequests = pgTable(
     gainCents: cents('gain_cents').notNull(),
     amountCents: cents('amount_cents').notNull(),
     status: payoutStatus('status').notNull().default('requested'),
+    /** Copie chiffrée du moyen choisi le jour de la demande : un changement ensuite ne détourne pas ce versement. */
+    destination: text('destination'),
     note: text('note'),
     reviewedBy: uuid('reviewed_by').references(() => users.id),
     paidReference: text('paid_reference'),

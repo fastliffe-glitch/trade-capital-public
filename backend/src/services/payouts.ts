@@ -12,7 +12,7 @@ import { accountEvent, endAccount, lockAccount, openPositions, saveLedger, type 
 const DAY = 86_400_000;
 
 /** Dit si un versement est possible maintenant et, sinon, la première règle qui l'empêche. */
-export function payoutQuote({ a, r, ledger }: Loaded, openCount: number, identity: string) {
+export function payoutQuote({ a, r, ledger }: Loaded, openCount: number, person: { identity: string; method: string | null }) {
   const gain = a.balanceCents - a.sizeCents;
   const amount = Math.max(0, Math.min(Math.floor((gain * a.profitShareBps) / 10_000), a.payoutCapCents - a.paidOutCents));
   const from = a.firstTradeAt && new Date(a.firstTradeAt.getTime() + r.firstPayoutDays * DAY);
@@ -23,7 +23,8 @@ export function payoutQuote({ a, r, ledger }: Loaded, openCount: number, identit
   else if (gain <= 0 || amount <= 0) blocker = 'Il n’y a pas de gain à verser.';
   else if (!from || from.getTime() > Date.now()) blocker = 'Le premier versement est possible 14 jours après votre première position.';
   else if (!ledger.consistent) blocker = 'La règle du meilleur jour n’est pas encore respectée. Vous pouvez continuer à trader.';
-  else if (identity !== 'verified') blocker = 'Votre identité doit être vérifiée.';
+  else if (person.identity !== 'verified') blocker = 'Votre identité doit être vérifiée.';
+  else if (!person.method) blocker = 'Choisissez d’abord où recevoir vos versements.';
   return { gainCents: Math.max(0, gain), amountCents: amount, availableFrom: from, blocker };
 }
 
@@ -31,11 +32,11 @@ export async function requestPayout(tx: Executor, ctx: Context, req: FastifyRequ
   const loaded = await lockAccount(tx, accountId, userId);
   if (!loaded) throw notFound();
   const open = loaded.a.status === 'active' ? await settle(tx, ctx, loaded) : await openPositions(tx, accountId);
-  const [u] = await tx.select({ email: users.email, identity: users.identityStatus }).from(users).where(eq(users.id, userId));
-  const q = payoutQuote(loaded, open.length, u!.identity);
+  const [u] = await tx.select({ email: users.email, identity: users.identityStatus, method: users.payoutMethod }).from(users).where(eq(users.id, userId));
+  const q = payoutQuote(loaded, open.length, u!);
   if (q.blocker) throw new AppError(409, 'versement_impossible', q.blocker);
   try {
-    const [p] = await tx.insert(payoutRequests).values({ accountId, userId, gainCents: q.gainCents, amountCents: q.amountCents }).returning();
+    const [p] = await tx.insert(payoutRequests).values({ accountId, userId, gainCents: q.gainCents, amountCents: q.amountCents, destination: u!.method }).returning();
     await accountEvent(tx, accountId, 'versement_demande', { montant: q.amountCents / 100 });
     await audit(tx, req, { action: 'payout.requested', target: ['payout', p!.id], metadata: { amountCents: q.amountCents } });
     await sendMail(tx, ctx.config, { userId, email: u!.email }, 'payout_requested', { amountCents: q.amountCents });

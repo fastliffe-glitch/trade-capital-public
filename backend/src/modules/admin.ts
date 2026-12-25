@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { PERMISSIONS } from '../agents/runtime.js';
 import { audit } from '../audit.js';
 import type { Context } from '../context.js';
-import { accountEvents, accountRules, agentActions, agents, alerts, auditLogs, contests, jobRuns, offers, orders, refunds, settings, simulatedAccounts, ticketMessages, tickets, users } from '../db/schema.js';
+import { accountEvents, accountRules, agentActions, agents, alerts, auditLogs, contests, jobRuns, offers, orders, payoutRequests, refunds, settings, simulatedAccounts, ticketMessages, tickets, users } from '../db/schema.js';
 import { AppError, notFound, parse } from '../errors.js';
 import { notify, sendMail } from '../mail/outbox.js';
 import { me, type Guard } from '../security/guard.js';
@@ -12,7 +12,8 @@ import { revokeAll, type Role } from '../security/sessions.js';
 import { advance, endAccount, lockAccount, openPositions } from '../services/accounts.js';
 import { awardContest } from '../services/contests.js';
 import { adminOnly, list, listNames, stats, toCsv } from '../services/lists.js';
-import { approveRefund, grantVoucher, openRefund } from '../services/orders.js';
+import { approveRefund, confirmRefund, grantVoucher, openRefund } from '../services/orders.js';
+import { readMethod } from '../services/payout-method.js';
 import { reviewPayout } from '../services/payouts.js';
 import { liquidate, settle } from '../trading/simulator.js';
 import { accountView, idParam, publicAccount } from './accounts.js';
@@ -32,7 +33,7 @@ const linkBody = z.strictObject({ platformAccountId: z.string().regex(/^[A-Za-z0
 const closeBody = z.strictObject({ note });
 const payoutBody = z.discriminatedUnion('action', [z.strictObject({ action: z.literal('approve') }), z.strictObject({ action: z.literal('reject'), note }), z.strictObject({ action: z.literal('pay'), reference: z.string().trim().min(3, 'Référence du virement obligatoire').max(100) })], 'Action inconnue');
 const refundBody = z.strictObject({ amountCents: z.int().positive(), reason: note });
-const refundReviewBody = z.strictObject({ action: z.enum(['approve', 'reject'], 'Action inconnue') });
+const refundReviewBody = z.discriminatedUnion('action', [z.strictObject({ action: z.literal('approve') }), z.strictObject({ action: z.literal('reject') }), z.strictObject({ action: z.literal('confirm'), reference: z.string().trim().min(3, 'Référence obligatoire').max(120) })], 'Action inconnue');
 const contestBody = z.strictObject({ name: z.string().trim().min(3).max(80), startsAt: z.iso.datetime(), endsAt: z.iso.datetime(), places: z.int().min(1).max(10_000) }).refine((c) => c.endsAt > c.startsAt && Date.parse(c.endsAt) > Date.now(), 'La fin doit être après le début, et dans le futur');
 const voucherBody = z.strictObject({ percentBps: z.int().min(100).max(10_000), offerCode: z.string().regex(/^[a-z0-9-]{3,40}$/).optional(), reason: z.string().trim().min(3).max(60) });
 const replyBody = z.strictObject({ message: z.string().trim().min(2, 'Message trop court').max(4000) });
@@ -225,6 +226,14 @@ export function adminRoutes(app: FastifyInstance, ctx: Context, guard: Guard) {
   });
 
   /* Versements et remboursements */
+  // Montre où envoyer un versement. Donnée sensible : chaque lecture est journalisée.
+  app.get('/v1/admin/payouts/:id', admin, async (req) => {
+    const { id } = parse(idParam, req.params);
+    const [p] = await db.select({ status: payoutRequests.status, amountCents: payoutRequests.amountCents, destination: payoutRequests.destination }).from(payoutRequests).where(eq(payoutRequests.id, id));
+    if (!p) throw notFound();
+    await audit(db, req, { action: 'admin.payout_viewed', target: ['payout', id] });
+    return { payout: { status: p.status, amount: p.amountCents / 100, destination: p.destination && readMethod(config, p.destination) } };
+  });
   app.post('/v1/admin/payouts/:id/review', admin, async (req) => {
     const body = parse(payoutBody, req.body);
     await reviewPayout(ctx, req, parse(idParam, req.params).id, me(req).id, body);
@@ -243,8 +252,9 @@ export function adminRoutes(app: FastifyInstance, ctx: Context, guard: Guard) {
   });
   app.post('/v1/admin/refunds/:id/review', admin, async (req) => {
     const { id } = parse(idParam, req.params);
-    const { action } = parse(refundReviewBody, req.body);
-    if (action === 'approve') await approveRefund(ctx, req, id, me(req).id);
+    const body = parse(refundReviewBody, req.body);
+    if (body.action === 'approve') await approveRefund(ctx, req, id, me(req).id);
+    else if (body.action === 'confirm') await confirmRefund(ctx, req, id, me(req).id, body.reference);
     else
       await db.transaction(async (tx) => {
         const [r] = await tx.update(refunds).set({ status: 'rejected', reviewedBy: me(req).id, updatedAt: sql`now()` }).where(and(eq(refunds.id, id), eq(refunds.status, 'requested'))).returning();

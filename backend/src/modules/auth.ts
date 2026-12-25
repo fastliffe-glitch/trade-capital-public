@@ -7,15 +7,16 @@ import type { Db, Executor } from '../db/client.js';
 import { emailTokens, users } from '../db/schema.js';
 import { AppError, parse, tooMany, uniqueViolation } from '../errors.js';
 import { sendMail } from '../mail/outbox.js';
-import { decrypt, encrypt, randomToken, sha256 } from '../security/crypto.js';
+import { newBackupCodes, secondFactor, useCode, useSecondFactor } from '../security/confirm.js';
+import { encrypt, randomToken, sha256 } from '../security/crypto.js';
 import { me, type Guard } from '../security/guard.js';
 import { hashPassword, passwordSchema, verifyPassword } from '../security/password.js';
 import { cookieName, cookieOptions, createSession, revokeAll, revokeSession } from '../security/sessions.js';
-import { checkTotp, newTotpSecret, totpUri } from '../security/totp.js';
+import { newTotpSecret, totpUri } from '../security/totp.js';
 
-const email = z.string().trim().toLowerCase().max(254).pipe(z.email('Adresse e-mail invalide'));
+export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email('Adresse e-mail invalide'));
 const registerBody = z.strictObject({
-  email,
+  email: emailSchema,
   password: passwordSchema,
   // Lettres, espaces, tirets et apostrophes : ni balise ni caractère de contrôle.
   displayName: z.string().trim().min(2, 'Au moins 2 caractères').max(60).regex(/^[\p{L}\p{M}\p{N} .'’_-]+$/u, 'Caractère non accepté'),
@@ -24,11 +25,11 @@ const registerBody = z.strictObject({
   marketing: z.boolean().default(false),
 });
 const code = z.string().regex(/^\d{6}$/, '6 chiffres attendus');
-const loginBody = z.strictObject({ email, password: z.string().min(1).max(128), code: code.optional() });
+const loginBody = z.strictObject({ email: emailSchema, password: z.string().min(1).max(128), code: secondFactor.optional() });
 const passwordBody = z.strictObject({ currentPassword: z.string().min(1).max(128), newPassword: passwordSchema });
 const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Lien invalide');
-const tokenBody = z.strictObject({ token });
-const forgotBody = z.strictObject({ email });
+export const tokenBody = z.strictObject({ token });
+const forgotBody = z.strictObject({ email: emailSchema });
 const resetBody = z.strictObject({ token, password: passwordSchema });
 const codeBody = z.strictObject({ code });
 export const authBodies = { registerBody, loginBody, passwordBody, tokenBody, forgotBody, resetBody, codeBody };
@@ -37,17 +38,20 @@ const publicUser = (u: { id: string; email: string; displayName: string; role: s
 const fromRow = (u: typeof users.$inferSelect) => publicUser({ ...u, emailVerified: u.emailVerifiedAt !== null, twoFactor: u.totpEnabledAt !== null });
 
 /** Crée un lien à usage unique. Les liens précédents du même type ne marchent plus. */
-async function createToken(tx: Executor, userId: string, kind: 'verify_email' | 'reset_password', minutes: number) {
+export async function createToken(tx: Executor, userId: string, kind: 'verify_email' | 'reset_password' | 'change_email', minutes: number, newEmail?: string) {
   const value = randomToken();
   await tx.update(emailTokens).set({ usedAt: sql`now()` }).where(and(eq(emailTokens.userId, userId), eq(emailTokens.kind, kind), isNull(emailTokens.usedAt)));
-  await tx.insert(emailTokens).values({ userId, kind, tokenHash: sha256(value), expiresAt: new Date(Date.now() + minutes * 60_000) });
+  await tx.insert(emailTokens).values({ userId, kind, tokenHash: sha256(value), newEmail, expiresAt: new Date(Date.now() + minutes * 60_000) });
   return value;
 }
-async function useToken(tx: Executor, kind: string, value: string) {
-  const [t] = await tx.update(emailTokens).set({ usedAt: sql`now()` }).where(and(eq(emailTokens.tokenHash, sha256(value)), eq(emailTokens.kind, kind), isNull(emailTokens.usedAt), gt(emailTokens.expiresAt, sql`now()`))).returning({ userId: emailTokens.userId });
+export async function useToken(tx: Executor, kind: string, value: string) {
+  const [t] = await tx.update(emailTokens).set({ usedAt: sql`now()` }).where(and(eq(emailTokens.tokenHash, sha256(value)), eq(emailTokens.kind, kind), isNull(emailTokens.usedAt), gt(emailTokens.expiresAt, sql`now()`))).returning({ userId: emailTokens.userId, newEmail: emailTokens.newEmail });
   if (!t) throw new AppError(400, 'lien_invalide', 'Ce lien n’est plus valable. Demandez-en un nouveau.');
-  return t.userId;
+  return t;
 }
+
+/** Un nouveau mot de passe annule un changement d'adresse demandé par quelqu'un d'autre. */
+const cancelEmailChange = (tx: Executor, userId: string) => tx.update(emailTokens).set({ usedAt: sql`now()` }).where(and(eq(emailTokens.userId, userId), eq(emailTokens.kind, 'change_email'), isNull(emailTokens.usedAt)));
 
 export function authRoutes(app: FastifyInstance, db: Db, config: Config, guard: Guard) {
   const limiter = (max: number, timeWindow: string, key: (req: FastifyRequest) => string) => {
@@ -66,13 +70,6 @@ export function authRoutes(app: FastifyInstance, db: Db, config: Config, guard: 
     return s.expiresAt;
   };
 
-  /** Vérifie un code et le marque utilisé. La condition sur l'ancienne étape empêche deux connexions avec le même code. */
-  const useCode = async (user: typeof users.$inferSelect, value: string, enable = false) => {
-    const step = checkTotp(decrypt(config, 'totp', user.totpSecret!), value, user.totpLastStep);
-    if (step === null) return false;
-    const done = await db.update(users).set({ totpLastStep: step, ...(enable && { totpEnabledAt: new Date() }) }).where(and(eq(users.id, user.id), sql`coalesce(${users.totpLastStep}, -1) < ${step}`)).returning({ id: users.id });
-    return done.length === 1;
-  };
   const row = async (id: string) => (await db.select().from(users).where(eq(users.id, id)))[0]!;
 
   app.post('/v1/auth/register', { preHandler: limiter(10, '1 hour', (r) => `register:${r.ip}`) }, async (req, reply) => {
@@ -106,8 +103,8 @@ export function authRoutes(app: FastifyInstance, db: Db, config: Config, guard: 
     }
     if (user.totpEnabledAt) {
       // Réponse donnée seulement après le bon mot de passe.
-      if (!body.code) throw new AppError(401, 'code_requis', 'Entrez le code à 6 chiffres de votre application.');
-      if (!(await useCode(user, body.code))) {
+      if (!body.code) throw new AppError(401, 'code_requis', 'Entrez le code à 6 chiffres de votre application, ou un code de secours.');
+      if (!(await useSecondFactor(db, config, req, user, body.code))) {
         await audit(db, req, { action: 'auth.2fa_failed', success: false, actor: null, target: ['user', user.id] });
         throw new AppError(401, 'code_incorrect', 'Code incorrect ou déjà utilisé.');
       }
@@ -141,6 +138,7 @@ export function authRoutes(app: FastifyInstance, db: Db, config: Config, guard: 
     const passwordHash = await hashPassword(body.newPassword);
     await db.transaction(async (tx) => {
       await tx.update(users).set({ passwordHash, updatedAt: sql`now()` }).where(eq(users.id, id));
+      await cancelEmailChange(tx, id);
       await revokeAll(tx, id, sessionId);
       await audit(tx, req, { action: 'auth.password_changed' });
       await sendMail(tx, config, { userId: id, email: me(req).email }, 'password_changed', undefined);
@@ -151,7 +149,7 @@ export function authRoutes(app: FastifyInstance, db: Db, config: Config, guard: 
   app.post('/v1/auth/verify-email', { preHandler: limiter(20, '15 minutes', (r) => `verify:${r.ip}`) }, async (req, reply) => {
     const body = parse(tokenBody, req.body);
     await db.transaction(async (tx) => {
-      const id = await useToken(tx, 'verify_email', body.token);
+      const { userId: id } = await useToken(tx, 'verify_email', body.token);
       await tx.update(users).set({ emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())`, updatedAt: sql`now()` }).where(eq(users.id, id));
       await audit(tx, req, { action: 'auth.email_verified', actor: null, target: ['user', id] });
     });
@@ -180,9 +178,10 @@ export function authRoutes(app: FastifyInstance, db: Db, config: Config, guard: 
     const body = parse(resetBody, req.body);
     const passwordHash = await hashPassword(body.password);
     await db.transaction(async (tx) => {
-      const id = await useToken(tx, 'reset_password', body.token);
+      const { userId: id } = await useToken(tx, 'reset_password', body.token);
       // Avoir reçu ce lien prouve aussi que l'adresse est la bonne.
       const [u] = await tx.update(users).set({ passwordHash, emailVerifiedAt: sql`coalesce(${users.emailVerifiedAt}, now())`, updatedAt: sql`now()` }).where(eq(users.id, id)).returning({ email: users.email });
+      await cancelEmailChange(tx, id);
       await revokeAll(tx, id);
       await sendMail(tx, config, { userId: id, email: u!.email }, 'password_changed', undefined);
       await audit(tx, req, { action: 'auth.password_reset', actor: null, target: ['user', id] });
@@ -198,13 +197,14 @@ export function authRoutes(app: FastifyInstance, db: Db, config: Config, guard: 
     await db.update(users).set({ totpSecret: encrypt(config, 'totp', secret), totpLastStep: null }).where(eq(users.id, u.id));
     return { secret, uri: totpUri(secret, u.email) };
   });
-  app.post('/v1/auth/2fa/enable', { preHandler: [guard.signedIn, codeLimit] }, async (req, reply) => {
+  app.post('/v1/auth/2fa/enable', { preHandler: [guard.signedIn, codeLimit] }, async (req) => {
     const body = parse(codeBody, req.body);
     const u = await row(me(req).id);
     if (!u.totpSecret || u.totpEnabledAt) throw new AppError(409, 'etape_manquante', 'Recommencez l’activation.');
-    if (!(await useCode(u, body.code, true))) throw new AppError(400, 'code_incorrect', 'Code incorrect. Vérifiez l’heure de votre téléphone.');
+    if (!(await useCode(db, config, u, body.code, true))) throw new AppError(400, 'code_incorrect', 'Code incorrect. Vérifiez l’heure de votre téléphone.');
+    const codes = await db.transaction((tx) => newBackupCodes(tx, u.id));
     await revokeAll(db, u.id, me(req).sessionId);
     await audit(db, req, { action: 'auth.2fa_enabled' });
-    return reply.status(204).send();
+    return { backupCodes: codes };
   });
 }

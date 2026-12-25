@@ -6,6 +6,7 @@ import type { Context } from '../context.js';
 import { accountRules, invoices, offers, orders, refunds, simulatedAccounts, users } from '../db/schema.js';
 import { AppError, notFound, parse, uniqueViolation } from '../errors.js';
 import { sendMail } from '../mail/outbox.js';
+import { methods, providerFor, providerNamed } from '../payments/provider.js';
 import { me, type Guard } from '../security/guard.js';
 import { requireVerified } from '../services/accounts.js';
 import { challengePlatforms, checkout, checkWelcome, dropOrder, latestPayments, offerLabel, openRefund, priceFor, refundQuote } from '../services/orders.js';
@@ -17,6 +18,7 @@ const discount = { referralCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9
 const quoteBody = z.strictObject(discount);
 const checkoutBody = z.strictObject({
   ...discount,
+  method: z.enum(methods, 'Moyen de paiement inconnu'),
   platform: z.enum(['simulateur', 'tradelocker'], 'Plateforme inconnue'),
   billing: z.strictObject({ firstName: text(60), lastName: text(60), address: text(200), postalCode: text(20), city: text(80), country: z.string().regex(/^[A-Z]{2}$/, 'Code pays à 2 lettres attendu') }),
   acceptTerms: z.literal(true, 'Acceptez les conditions pour continuer'),
@@ -40,7 +42,7 @@ export function orderRoutes(app: FastifyInstance, ctx: Context, guard: Guard) {
     discount: o.discount,
     currency: o.currency,
     platform: o.platform,
-    paymentAvailable: ctx.config.SALES_OPEN && ctx.payments !== null,
+    paymentAvailable: ctx.config.SALES_OPEN && ctx.payments.length > 0,
     /** Vrai tant qu'aucun prestataire réel n'est validé : aucun argent ne bouge. */
     testPayment: true,
     paidAt: o.paidAt,
@@ -93,7 +95,7 @@ export function orderRoutes(app: FastifyInstance, ctx: Context, guard: Guard) {
     if (!r) throw notFound();
     const [payment] = await latestPayments(db, [id]);
     const [account] = await db.select({ id: simulatedAccounts.id }).from(simulatedAccounts).where(eq(simulatedAccounts.orderId, id)).orderBy(desc(simulatedAccounts.createdAt)).limit(1);
-    return { order: publicOrder(r.o, r.offer.code, offerLabel(r.offer, r.rules)), billing: r.o.billing, payment: payment ? { status: payment.status } : null, accountId: account?.id ?? null, platforms: challengePlatforms(ctx), identityRequired: r.o.kind === 'welcome' };
+    return { order: publicOrder(r.o, r.offer.code, offerLabel(r.offer, r.rules)), billing: r.o.billing, payment: payment ? { status: payment.status, method: payment.method } : null, accountId: account?.id ?? null, platforms: challengePlatforms(ctx), methods: methods.filter((m) => providerFor(ctx.payments, m)), identityRequired: r.o.kind === 'welcome' };
   });
 
   // Montre le prix avec une réduction, sans rien réserver.
@@ -121,7 +123,7 @@ export function orderRoutes(app: FastifyInstance, ctx: Context, guard: Guard) {
       await audit(tx, req, { action: 'order.cancelled', target: ['order', id] });
       return list;
     });
-    for (const p of open) if (p.checkoutId) await ctx.payments?.expireCheckout(p.checkoutId).catch((err: unknown) => req.log.warn({ err }, 'Page de paiement non fermée'));
+    for (const p of open) if (p.checkoutId) await providerNamed(ctx.payments, p.provider)?.expireCheckout(p.checkoutId).catch((err: unknown) => req.log.warn({ err }, 'Page de paiement non fermée'));
     return reply.status(204).send();
   });
 

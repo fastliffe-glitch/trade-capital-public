@@ -18,6 +18,7 @@ import { catalogRoutes } from './modules/catalog.js';
 import { memberRoutes } from './modules/member.js';
 import { orderRoutes } from './modules/orders.js';
 import { paymentRoutes } from './modules/payments.js';
+import { privacyRoutes } from './modules/privacy.js';
 import { serveSite } from './modules/site.js';
 import { registerGuard } from './security/guard.js';
 
@@ -67,6 +68,7 @@ export async function buildApp(config: Config, db: Db, over: Partial<Context> = 
   orderRoutes(app, ctx, guard);
   paymentRoutes(app, ctx);
   memberRoutes(app, ctx, guard);
+  privacyRoutes(app, ctx, guard);
   adminRoutes(app, ctx, guard);
   serveSite(app, ctx);
   return app;

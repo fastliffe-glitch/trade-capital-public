@@ -1,3 +1,4 @@
+@font-face{font-family:Poppins;font-weight:400;font-display:swap;src:url(poppins-400.woff2) format('woff2')}@font-face{font-family:Poppins;font-weight:500;font-display:swap;src:url(poppins-500.woff2) format('woff2')}@font-face{font-family:Poppins;font-weight:600;font-display:swap;src:url(poppins-600.woff2) format('woff2')}
 :root{color-scheme:dark;--bg:#030405;--card:#0f1114;--card2:#1a1d21;--ink:#fff;--soft:#a9afb8;--line:#2a2e34;--btn:#fff;--btni:#030405;--acc:#9cc3f5;--up:#7fd1a5;--bad:#f0938c;--pale:#e4edf8;--r:18px;--rb:12px}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%;scroll-padding-top:84px;background:var(--bg)}

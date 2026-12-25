@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { accountEvents, auditLogs, emails, invoices, orders, payments, simulatedAccounts, users, vouchers } from '../src/db/schema.js';
 import { grantReferralVouchers } from '../src/services/orders.js';
-import { account, billing, buy, call, checkoutBody, close, DAY, db, makeShop, pay, pool, signUp, trade, type Shop } from './helpers.js';
+import { PASSWORD, account, billing, buy, call, checkoutBody, close, DAY, db, makeShop, pay, pool, signUp, trade, type Shop } from './helpers.js';
 
 let s: Shop;
 let admin: Awaited<ReturnType<typeof signUp>>;
@@ -67,6 +67,8 @@ describe('du paiement au versement', () => {
     expect(early).toMatchObject({ gain: 200, amount: 160 });
     expect(early.blocker).toContain('14 jours');
     await db.update(simulatedAccounts).set({ firstTradeAt: new Date(Date.now() - 15 * DAY) }).where(eq(simulatedAccounts.id, rewarded.id));
+    expect((await post('/v1/payouts', u.cookie, { accountId: rewarded.id })).json.error.message).toContain('où recevoir');
+    await post('/v1/profile/payout-method', u.cookie, { currentPassword: PASSWORD, method: { kind: 'usdc-polygon', address: `0x${'a'.repeat(40)}`, holder: 'Camille Test' } });
     const p = await post('/v1/payouts', u.cookie, { accountId: rewarded.id });
     expect(p.json.payout).toMatchObject({ amount: 160, status: 'requested' });
     expect((await post('/v1/payouts', u.cookie, { accountId: rewarded.id })).status).toBe(409);
@@ -180,7 +182,7 @@ describe('paiement', () => {
     const id = await draft(u.cookie);
     const { url } = (await post(`/v1/orders/${id}/checkout`, u.cookie, checkoutBody)).json;
     const paymentId = new URL(url).pathname.split('/').at(-1)!;
-    const sandbox = s.ctx.payments as import('../src/payments/sandbox.js').SandboxProvider;
+    const sandbox = s.ctx.payments[0] as import('../src/payments/sandbox.js').SandboxProvider;
     const body = JSON.stringify({ id: 'evt-faux', type: 'bac.ok', kind: 'paid', live: false, paymentId, checkoutId: `bac_${paymentId}`, reference: 'x', amountCents: 1300, currency: 'EUR' });
     const send = (payload: string, signature?: string) => s.app.inject({ method: 'POST', url: '/v1/webhooks/sandbox', headers: { 'content-type': 'application/json', ...(signature && { 'x-sandbox-signature': signature }) }, payload });
     expect((await send(body)).statusCode).toBe(400);
@@ -202,7 +204,7 @@ describe('paiement', () => {
     const id = await draft(u.cookie);
     const { url } = (await post(`/v1/orders/${id}/checkout`, u.cookie, checkoutBody)).json;
     const paymentId = new URL(url).pathname.split('/').at(-1)!;
-    const sandbox = s.ctx.payments as import('../src/payments/sandbox.js').SandboxProvider;
+    const sandbox = s.ctx.payments[0] as import('../src/payments/sandbox.js').SandboxProvider;
     const event = (eventId: string) => JSON.stringify({ id: eventId, type: 'bac.ok', kind: 'paid', live: false, paymentId, checkoutId: `bac_${paymentId}`, reference: 'ref-1', amountCents: 1300, currency: 'EUR' });
     const send = (b: string) => s.app.inject({ method: 'POST', url: '/v1/webhooks/sandbox', headers: { 'content-type': 'application/json', 'x-sandbox-signature': sandbox.sign(b) }, payload: b });
     const r = await Promise.all([...Array(4).fill(event(`dup-${id}`)), event(`autre-${id}`)].map(send));
@@ -218,7 +220,7 @@ describe('paiement', () => {
     const { url } = (await post(`/v1/orders/${id}/checkout`, u.cookie, checkoutBody)).json;
     const paymentId = new URL(url).pathname.split('/').at(-1)!;
     await post(`/v1/orders/${id}/cancel`, u.cookie);
-    const sandbox = s.ctx.payments as import('../src/payments/sandbox.js').SandboxProvider;
+    const sandbox = s.ctx.payments[0] as import('../src/payments/sandbox.js').SandboxProvider;
     await sandbox.send({ type: 'bac.ok', kind: 'paid', paymentId, checkoutId: `bac_${paymentId}`, reference: 'tard', amountCents: 1300, currency: 'EUR' });
     expect(await accountsOf(u.cookie)).toEqual([]);
     const alerts = (await call(s.app, '/v1/admin/lists/alerts?status=open&limit=100', { cookie: admin.cookie })).json.rows as Array<{ message: string }>;
@@ -272,7 +274,7 @@ describe('paiement', () => {
     const u = await signUp(s.app);
     const { id } = await buy(s, u.cookie);
     const r = await post(`/v1/admin/orders/${id}/refund`, admin.cookie, { amountCents: 1300, reason: 'geste commercial' });
-    const provider = s.ctx.payments!;
+    const provider = s.ctx.payments[0]!;
     const works = provider.refund;
     provider.refund = async () => Promise.reject(new Error('panne'));
     expect((await post(`/v1/admin/refunds/${r.json.refund.id}/review`, admin.cookie, { action: 'approve' })).status).toBe(502);

@@ -3,6 +3,7 @@ import { accountBodies } from './modules/accounts.js';
 import { adminBodies as A } from './modules/admin.js';
 import { authBodies } from './modules/auth.js';
 import { memberBodies as M } from './modules/member.js';
+import { privacyBodies as P } from './modules/privacy.js';
 import { orderBodies as O } from './modules/orders.js';
 import { siteBodies } from './modules/site.js';
 
@@ -29,6 +30,13 @@ export const docs: Record<string, Doc> = {
   'POST /v1/auth/password/reset': ['Choisit un nouveau mot de passe avec le jeton reçu', 'public', authBodies.resetBody],
   'POST /v1/auth/2fa/setup': ['Prépare la double authentification', C],
   'POST /v1/auth/2fa/enable': ['Active la double authentification avec un premier code', C, authBodies.codeBody],
+  'POST /v1/auth/2fa/backup-codes': ['Donne dix nouveaux codes de secours', C, P.confirmBody],
+  'POST /v1/auth/change-email': ['Confirme la nouvelle adresse avec le jeton reçu', 'public', P.tokenBody],
+  'POST /v1/profile/email': ['Demande un changement d’adresse e-mail', C, P.emailBody],
+  'GET /v1/profile/payout-method': ['Moyen de versement, en partie caché', C],
+  'POST /v1/profile/payout-method': ['Change le moyen de versement', C, P.methodBody],
+  'POST /v1/profile/export': ['Copie de toutes ses données', C, P.confirmBody],
+  'POST /v1/profile/delete': ['Supprime son compte et ses données personnelles', C, P.deleteBody],
   'GET /v1/profile': ['Profil', C],
   'PATCH /v1/profile': ['Modifie le profil', C, M.profileBody],
   'POST /v1/profile/block-purchases': ['Bloque ses propres achats. Ne peut pas être raccourci', C, M.blockBody],
@@ -79,9 +87,10 @@ export const docs: Record<string, Doc> = {
   'POST /v1/admin/accounts/:id/validate': ['Valide l’ouverture d’un compte récompensé', D],
   'POST /v1/admin/accounts/:id/link': ['Relie un compte de démonstration TradeLocker', D, A.linkBody],
   'POST /v1/admin/accounts/:id/close': ['Ferme un compte', D, A.closeBody],
+  'GET /v1/admin/payouts/:id': ['Destination d’un versement. Chaque lecture est journalisée', D],
   'POST /v1/admin/payouts/:id/review': ['Accepte, refuse ou marque payé un versement. Ne lance aucun virement', D, A.payoutBody],
   'POST /v1/admin/orders/:id/refund': ['Ouvre un remboursement', D, A.refundBody],
-  'POST /v1/admin/refunds/:id/review': ['Accepte ou refuse un remboursement', D, A.refundReviewBody],
+  'POST /v1/admin/refunds/:id/review': ['Accepte, refuse, ou confirme un remboursement fait à la main', D, A.refundReviewBody],
   'POST /v1/admin/contests': ['Crée un concours', D, A.contestBody],
   'POST /v1/admin/contests/:id/award': ['Remet les lots', D],
   'GET /v1/admin/tickets/:id': ['Conversation d’un client', S],

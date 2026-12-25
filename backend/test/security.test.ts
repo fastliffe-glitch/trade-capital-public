@@ -11,7 +11,7 @@ beforeAll(async () => void (app = await makeApp()));
 afterAll(async () => (await app.close(), await close()));
 
 /** La plus petite configuration acceptée en production. */
-const PROD = { NODE_ENV: 'production', CORS_ORIGINS: 'https://exemple.fr', PUBLIC_URL: 'https://exemple.fr', MAIL_PROVIDER: 'smtp', SMTP_URL: 'smtp://127.0.0.1:1' };
+const PROD = { NODE_ENV: 'production', CORS_ORIGINS: 'https://exemple.fr', PUBLIC_URL: 'https://exemple.fr', MAIL_PROVIDER: 'smtp', SMTP_URL: 'smtp://127.0.0.1:1', SELLER_NAME: 'Exemple', SELLER_ADDRESS: '1 rue Exemple, Paris', CONTACT_EMAIL: 'contact@exemple.fr', CONTACT_PHONE: '0100000000', HOST_DETAILS: 'Hébergeur Exemple', MAIL_SERVICE: 'Service Exemple' };
 
 describe('protections HTTP', () => {
   it('n’autorise en CORS que les origines configurées', async () => {
@@ -92,7 +92,7 @@ describe('pannes et configuration', () => {
     expect(() => loadConfig({ ...base, NODE_ENV: 'production', CORS_ORIGINS: 'http://exemple.fr' })).toThrow('https');
     expect(() => loadConfig({ ...base, NODE_ENV: 'production', DATABASE_URL: 'postgres://u:changer_ce_mot_de_passe@h/db' })).toThrow('exemple');
     // Verrous commerciaux : aucune vente, aucun paiement et aucun concours en production.
-    for (const [key, value] of Object.entries({ SALES_OPEN: 'true', PAYMENT_PROVIDER: 'sandbox', CONTEST_OPEN: 'true', STAFF_2FA_REQUIRED: 'false', MAIL_PROVIDER: 'none', APP_SECRETS: 'court' })) expect(() => loadConfig({ ...base, [key]: value }), key).toThrow(key);
+    for (const [key, value] of Object.entries({ SALES_OPEN: 'true', PAYMENT_PROVIDER: 'sandbox', CONTEST_OPEN: 'true', STAFF_2FA_REQUIRED: 'false', MAIL_PROVIDER: 'none', APP_SECRETS: 'court', SELLER_NAME: '', CONTACT_EMAIL: '', HOST_DETAILS: '' })) expect(() => loadConfig({ ...base, [key]: value }), key).toThrow(key);
     expect(() => loadConfig({ ...base, APP_ENV: 'staging', PAYMENT_PROVIDER: 'stripe', STRIPE_SECRET_KEY: 'sk_live_x', STRIPE_WEBHOOK_SECRET: 'whsec_x' })).toThrow('clé de test');
     try {
       loadConfig({ ...base, PORT: 'x' });

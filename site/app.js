@@ -152,7 +152,9 @@ catch(x){if(turns.at(-1)?.role=='user')turns.pop();d.textContent=(x?.code=='rate
 
 /* ---------- Textes légaux ---------- */
 let want='';
-fetch('legal.html').then(r=>r.ok?r.text():Promise.reject()).then(t=>{$('leg').innerHTML=t;if(want)opn(want)}).catch(()=>$('leg').textContent='Les textes n’ont pas pu être chargés. Rechargez la page.');
+fetch('legal.html').then(r=>r.ok?r.text():Promise.reject()).then(t=>{$('leg').innerHTML=t;publisher($('leg'));if(want)opn(want)}).catch(()=>$('leg').textContent='Les textes n’ont pas pu être chargés. Rechargez la page.');
+// Site public : les mentions viennent du serveur, et les textes qui ne valent pas encore sont annoncés comme un projet.
+function publisher(box){const e=window.TC_ENV?.editeur;if(!window.TC_ENV?.enLigne||!e)return;const q=s=>[...box.querySelectorAll(s)];q('[data-projet]').forEach(x=>x.hidden=true);q('[data-en-ligne]').forEach(x=>x.hidden=false);q('[data-editeur]').forEach(x=>x.textContent=e[x.dataset.editeur]||'');q('[data-nom]').forEach(x=>x.textContent=e.nom);q('[data-si]').forEach(x=>x.hidden=!e[x.dataset.si]);q('[data-sans]').forEach(x=>x.hidden=!!e[x.dataset.sans])}
 function opn(i){want=i;const d=$(i);if(d){d.open=true;d.scrollIntoView();want=''}}
 all('[data-leg]').forEach(a=>a.addEventListener('click',()=>{want=a.dataset.leg;setTimeout(()=>opn(want||a.dataset.leg),60)}));
 
@@ -174,5 +176,19 @@ if(dest!=null){e.preventDefault();e.stopImmediatePropagation();to(dest)}},true);
 // Une ancienne adresse gardée en favori mène au même endroit.
 const old=()=>{const m={essai:'#/essai',espace:'',commande:'#/acheter'}[page()];if(m!=null)location.replace('espace.html'+m)};addEventListener('hashchange',old);old();
 all('[data-trial-text]').forEach(x=>x.textContent='L\'essai est gratuit et dure 14 jours. Les limites de perte sont celles d\'un challenge, et l\'objectif est réduit de moitié.');
+document.title='Trade Capital';
+if(TC_ENV.enLigne&&!TC_ENV.ventes){
+// Site public, ventes fermées : aucun bouton ne laisse croire qu'on peut acheter.
+// On n'écrit que ce qui change : sinon l'observateur plus bas se relancerait sans fin.
+const say=(s,t)=>all(s).forEach(x=>x.textContent!==t&&(x.textContent=t));
+$('fnote').textContent='Les ventes ne sont pas encore ouvertes. L’essai gratuit est ouvert.';
+$('legnote').textContent='Les mentions légales, les conditions de l’essai et la confidentialité valent aujourd’hui. Les autres textes sont un projet, avec des passages surlignés à remplir avant l’ouverture des ventes.';
+$('person').textContent='Écrivez-nous depuis votre espace, dans « Support », ou à '+TC_ENV.editeur.email+'.';
+const bar=document.querySelector('.bar');bar.removeAttribute('data-welcome');bar.href='#essai';bar.textContent='L’essai gratuit est ouvert. Les ventes ouvriront plus tard.';
+say('header .btn, .cta .btn:not(.o), .end .btn:not(.o)','Essai gratuit');all('header .btn, .cta .btn:not(.o), .end .btn:not(.o)').forEach(x=>x.setAttribute('href','#essai'));
+all('.cta .btn.o, .end .btn.o').forEach(x=>{x.textContent='Voir les formules';x.setAttribute('href','#formules')});
+// Le concours non plus : son bouton est éteint et le texte parle au futur.
+if(!TC_ENV.concours){const j=$('join'),n=j.cloneNode(true);n.textContent='Pas encore ouvert';n.disabled=true;j.replaceWith(n);all('.lead').forEach(x=>{if(/^(Le concours est gratuit|Tradez un mois)/.test(x.textContent))x.textContent='Le concours ouvrira plus tard. Il sera gratuit et sans achat. Les trois meilleurs résultats du mois gagneront un challenge.'})}
+const shut=()=>{say('[data-buy]','Me prévenir à l’ouverture');say('.offer [data-welcome]','Me prévenir')};new MutationObserver(shut).observe(document.querySelector('main'),{childList:true,subtree:true});shut()}
 const seen=()=>fetch(TC_ENV.api+'/v1/visits',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({page:page()})}).catch(()=>{});addEventListener('hashchange',seen);seen()}
 }

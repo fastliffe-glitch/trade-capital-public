@@ -3,11 +3,11 @@ import type { FastifyRequest } from 'fastify';
 import { audit } from '../audit.js';
 import type { Context } from '../context.js';
 import type { Executor } from '../db/client.js';
-import { accountRules, invoiceCounters, invoices, offers, orders, paymentEvents, payments, refunds, simulatedAccounts as accounts, users, vouchers, type Billing } from '../db/schema.js';
+import { accountRules, alerts, invoiceCounters, invoices, offers, orders, paymentEvents, payments, refunds, simulatedAccounts as accounts, users, vouchers, type Billing } from '../db/schema.js';
 import { AppError, notFound, uniqueViolation } from '../errors.js';
 import { notify, sendMail } from '../mail/outbox.js';
 import { usd } from '../mail/templates.js';
-import type { PaymentEvent } from '../payments/provider.js';
+import { providerFor, providerNamed, type Method, type PaymentEvent } from '../payments/provider.js';
 import { nextMidnight, parisDay } from '../trading/time.js';
 import { liquidate } from '../trading/simulator.js';
 import { createStage, endAccount, lockAccount, requireVerified, type Platform } from './accounts.js';
@@ -88,6 +88,7 @@ export const offerLabel = (o: Offer, rules: { name: string }) => `Challenge ${ru
 
 export interface CheckoutBody {
   platform: Platform;
+  method: Method;
   billing: Billing;
   earlyStart: boolean;
   referralCode?: string | undefined;
@@ -96,7 +97,8 @@ export interface CheckoutBody {
 
 /** Prépare le paiement d'un brouillon et renvoie l'adresse où aller. Deux demandes identiques donnent la même page. */
 export async function checkout(ctx: Context, req: FastifyRequest, userId: string, orderId: string, body: CheckoutBody): Promise<{ url: string }> {
-  const { db, config, payments: provider } = ctx;
+  const { db, config } = ctx;
+  const provider = providerFor(ctx.payments, body.method);
   if (!config.SALES_OPEN) throw new AppError(409, 'ventes_fermees', 'Les ventes ne sont pas ouvertes.');
   if (!challengePlatforms(ctx).includes(body.platform)) throw new AppError(400, 'plateforme_indisponible', "Cette plateforme n'est pas disponible.");
   if (config.BLOCKED_COUNTRIES.includes(body.billing.country)) throw new AppError(403, 'pays_exclu', "Le service n'est pas proposé dans ce pays.");
@@ -129,21 +131,21 @@ export async function checkout(ctx: Context, req: FastifyRequest, userId: string
       await fulfil(tx, ctx, saved!, { provider: 'bon', reference: price.voucherId!, test: config.APP_ENV !== 'production' });
       return { free: true as const };
     }
-    if (!provider) throw new AppError(503, 'paiement_indisponible', "Le paiement n'est pas disponible.");
+    if (!provider) throw new AppError(400, 'moyen_indisponible', "Ce moyen de paiement n'est pas disponible.");
     const [open] = await tx.select().from(payments).where(and(eq(payments.orderId, o.id), eq(payments.status, 'created')));
-    if (open?.url && open.amountCents === price.amountCents && open.provider === provider.name && open.createdAt.getTime() > now.getTime() - 30 * 60_000) return { url: open.url };
+    if (open?.url && open.amountCents === price.amountCents && open.provider === provider.name && open.method === body.method && open.createdAt.getTime() > now.getTime() - 30 * 60_000) return { url: open.url };
     if (open) await tx.update(payments).set({ status: 'expired', updatedAt: now }).where(eq(payments.id, open.id));
-    const [p] = await tx.insert(payments).values({ orderId: o.id, provider: provider.name, amountCents: price.amountCents, currency: o.currency }).returning();
-    return { payment: p!, old: open?.checkoutId, label: offerLabel(offer, rules), email: user.email, expiresAt };
+    const [p] = await tx.insert(payments).values({ orderId: o.id, provider: provider.name, method: body.method, amountCents: price.amountCents, currency: o.currency }).returning();
+    return { payment: p!, old: open, label: offerLabel(offer, rules), email: user.email, expiresAt };
   });
   if ('free' in prepared) return { url: done };
   if ('url' in prepared) return { url: prepared.url! };
 
   // L'appel au prestataire se fait hors de la transaction, pour ne pas bloquer la base.
   const p = prepared.payment;
-  if (prepared.old) await provider!.expireCheckout(prepared.old).catch((err: unknown) => req.log.warn({ err }, 'Ancienne page de paiement non fermée'));
+  if (prepared.old?.checkoutId) await providerNamed(ctx.payments, prepared.old.provider)?.expireCheckout(prepared.old.checkoutId).catch((err: unknown) => req.log.warn({ err }, 'Ancienne page de paiement non fermée'));
   try {
-    const c = await provider!.createCheckout({ paymentId: p.id, orderId, amountCents: p.amountCents, currency: p.currency, label: prepared.label, email: prepared.email, successUrl: done, cancelUrl: `${config.PUBLIC_URL}/espace.html#/commande/${orderId}`, expiresAt: prepared.expiresAt });
+    const c = await provider!.createCheckout({ paymentId: p.id, orderId, method: p.method, amountCents: p.amountCents, currency: p.currency, label: prepared.label, email: prepared.email, successUrl: done, cancelUrl: `${config.PUBLIC_URL}/espace.html#/commande/${orderId}`, expiresAt: prepared.expiresAt });
     await db.update(payments).set({ checkoutId: c.checkoutId, url: c.url, updatedAt: sql`now()` }).where(eq(payments.id, p.id));
     return { url: c.url };
   } catch (err) {
@@ -214,6 +216,10 @@ async function apply(tx: Executor, ctx: Context, provider: string, e: PaymentEve
   if (!p) return 'paiement_inconnu';
   const [order] = await tx.select().from(orders).where(eq(orders.id, p.orderId)).for('update');
 
+  if (e.kind === 'partial') {
+    await alert(tx, ctx.config, `partiel:${p.id}`, `Le client n'a envoyé qu'une partie du montant pour la commande ${p.orderId}. Rien n'a été livré.`);
+    return 'partiel';
+  }
   if (e.kind !== 'paid') {
     if (p.status !== 'created') return 'sans_effet';
     await tx.update(payments).set({ status: e.kind, updatedAt: sql`now()` }).where(eq(payments.id, p.id));
@@ -244,7 +250,7 @@ async function apply(tx: Executor, ctx: Context, provider: string, e: PaymentEve
 export async function dropOrder(tx: Executor, id: string, status: (typeof closed)[number]) {
   await tx.update(orders).set({ status, updatedAt: sql`now()` }).where(eq(orders.id, id));
   await tx.update(vouchers).set({ usedOrderId: null }).where(eq(vouchers.usedOrderId, id));
-  return tx.update(payments).set({ status: 'expired', updatedAt: sql`now()` }).where(and(eq(payments.orderId, id), eq(payments.status, 'created'))).returning({ checkoutId: payments.checkoutId });
+  return tx.update(payments).set({ status: 'expired', updatedAt: sql`now()` }).where(and(eq(payments.orderId, id), eq(payments.status, 'created'))).returning({ checkoutId: payments.checkoutId, provider: payments.provider });
 }
 
 /** Fin du délai de 14 jours : minuit à Paris, reporté si le dernier jour est un samedi, un dimanche ou un jour férié. */
@@ -295,14 +301,15 @@ export async function openRefund(tx: Executor, req: FastifyRequest, o: Order, am
 
 /** Accepte un remboursement : les comptes s'arrêtent d'abord, puis le prestataire est appelé. */
 export async function approveRefund(ctx: Context, req: FastifyRequest, id: string, by: string) {
-  const { db, payments: provider } = ctx;
+  const { db } = ctx;
   const r = await db.transaction(async (tx) => {
     const [row] = await tx.select({ r: refunds, p: payments, buyer: orders.userId }).from(refunds).innerJoin(payments, eq(payments.id, refunds.paymentId)).innerJoin(orders, eq(orders.id, refunds.orderId)).where(eq(refunds.id, id)).for('update', { of: refunds });
     if (!row) throw notFound();
     if (row.buyer === by) throw new AppError(409, 'propre_demande', 'Vous ne pouvez pas traiter votre propre demande.');
     // « processing » est permis : c'est la reprise après une panne du prestataire, avec la même clé d'idempotence.
     if (row.r.status !== 'requested' && row.r.status !== 'processing') throw new AppError(409, 'deja_traite', 'Ce remboursement est déjà traité.');
-    if (!provider || provider.name !== row.p.provider) throw new AppError(503, 'paiement_indisponible', "Le prestataire de ce paiement n'est pas configuré.");
+    const provider = providerNamed(ctx.payments, row.p.provider);
+    if (!provider) throw new AppError(503, 'paiement_indisponible', "Le prestataire de ce paiement n'est pas configuré.");
     await tx.update(refunds).set({ status: 'processing', reviewedBy: by, updatedAt: sql`now()` }).where(eq(refunds.id, id));
     const list = await tx.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.orderId, row.r.orderId), inArray(accounts.status, ['active', 'pending'])));
     for (const a of list) {
@@ -311,11 +318,13 @@ export async function approveRefund(ctx: Context, req: FastifyRequest, id: strin
       if (['active', 'pending'].includes(loaded!.a.status)) await endAccount(tx, ctx.config, loaded!, { closed: 'rembourse' });
     }
     await audit(tx, req, { action: 'refund.approved', target: ['order', row.r.orderId], metadata: { amountCents: row.r.amountCents } });
-    return { ...row.r, reference: row.p.reference! };
+    return { ...row.r, reference: row.p.reference!, provider };
   });
+  // La demande reste « en cours » jusqu'à ce qu'un administrateur note la référence de l'envoi.
+  if (r.provider.manualRefund) return alert(db, ctx.config, `remboursement-manuel:${r.id}`, `Remboursement ${r.id} à faire depuis la page du prestataire, puis à confirmer dans l'administration.`);
   let sent;
   try {
-    sent = await provider!.refund({ refundId: r.id, reference: r.reference, amountCents: r.amountCents });
+    sent = await r.provider.refund({ refundId: r.id, reference: r.reference, amountCents: r.amountCents });
   } catch (err) {
     req.log.error({ err }, 'Remboursement non envoyé');
     await alert(db, ctx.config, `remboursement:${r.id}`, `Le remboursement ${r.id} n'est pas parti. Il faut le relancer depuis l'administration.`);
@@ -323,6 +332,19 @@ export async function approveRefund(ctx: Context, req: FastifyRequest, id: strin
   }
   await db.update(refunds).set({ providerReference: sent.reference, updatedAt: sql`now()` }).where(eq(refunds.id, r.id));
   if (sent.done) await db.transaction((tx) => finishRefund(tx, ctx, r.id, true, sent.reference));
+}
+
+/** Confirme un remboursement fait à la main chez un prestataire qui n'a pas de fonction de remboursement. */
+export async function confirmRefund(ctx: Context, req: FastifyRequest, id: string, by: string, reference: string) {
+  await ctx.db.transaction(async (tx) => {
+    const [row] = await tx.select({ status: refunds.status, provider: payments.provider, buyer: orders.userId, orderId: orders.id }).from(refunds).innerJoin(payments, eq(payments.id, refunds.paymentId)).innerJoin(orders, eq(orders.id, refunds.orderId)).where(eq(refunds.id, id)).for('update', { of: refunds });
+    if (!row) throw notFound();
+    if (row.buyer === by) throw new AppError(409, 'propre_demande', 'Vous ne pouvez pas traiter votre propre demande.');
+    if (row.status !== 'processing' || !providerNamed(ctx.payments, row.provider)?.manualRefund) throw new AppError(409, 'etape_invalide', 'Ce remboursement ne se confirme pas à la main.');
+    await audit(tx, req, { action: 'refund.confirmed', target: ['order', row.orderId], metadata: { reference } });
+    await finishRefund(tx, ctx, id, true, reference);
+    await tx.update(alerts).set({ resolvedAt: sql`now()` }).where(and(eq(alerts.key, `remboursement-manuel:${id}`), isNull(alerts.resolvedAt)));
+  });
 }
 
 export async function finishRefund(tx: Executor, ctx: Context, id: string, success: boolean, reference?: string): Promise<string> {

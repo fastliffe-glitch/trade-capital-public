@@ -4,6 +4,7 @@ import { audit } from '../audit.js';
 import type { Context } from '../context.js';
 import { alerts, emails, emailTokens, jobRuns, notifications, orders, pageViews, positions, refunds, sessions, simulatedAccounts as accounts, users } from '../db/schema.js';
 import { createMailer, deliverMails, notify, sendMail } from '../mail/outbox.js';
+import { providerNamed } from '../payments/provider.js';
 import { accountEvent, accountLabel, advance, endAccount, lockAccount, openPositions, TRIAL } from '../services/accounts.js';
 import { alert } from '../services/alerts.js';
 import { runContests } from '../services/contests.js';
@@ -80,7 +81,7 @@ async function expireOrders(ctx: Context) {
       await audit(tx, null, { action: 'order.expired', target: ['order', id] });
       return dropOrder(tx, id, 'expired');
     });
-    for (const p of open) if (p.checkoutId) await ctx.payments?.expireCheckout(p.checkoutId).catch(() => undefined);
+    for (const p of open) if (p.checkoutId) await providerNamed(ctx.payments, p.provider)?.expireCheckout(p.checkoutId).catch(() => undefined);
   });
 }
 
@@ -90,6 +91,7 @@ async function cleanup(ctx: Context) {
   await ctx.db.delete(emailTokens).where(sql`${emailTokens.expiresAt} < now() - interval '7 days'`);
   await ctx.db.delete(emails).where(and(isNotNull(emails.sentAt), sql`${emails.sentAt} < now() - interval '90 days'`));
   await ctx.db.delete(notifications).where(sql`${notifications.createdAt} < now() - interval '365 days'`);
+  await ctx.db.execute(sql`update audit_logs set ip = null where ip is not null and at < now() - interval '12 months'`);
   await ctx.db.delete(pageViews).where(sql`${pageViews.day} < current_date - 400`);
 }
 

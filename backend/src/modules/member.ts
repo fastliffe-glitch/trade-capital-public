@@ -65,12 +65,12 @@ export function memberRoutes(app: FastifyInstance, ctx: Context, guard: Guard) {
     const u = me(req);
     const rows = await db.select().from(payoutRequests).where(eq(payoutRequests.userId, u.id)).orderBy(desc(payoutRequests.createdAt)).limit(100);
     const rewarded = await db.select({ id: simulatedAccounts.id }).from(simulatedAccounts).where(and(eq(simulatedAccounts.userId, u.id), eq(simulatedAccounts.kind, 'rewarded'), eq(simulatedAccounts.status, 'active')));
-    const [person] = await db.select({ identity: users.identityStatus }).from(users).where(eq(users.id, u.id));
+    const [person] = await db.select({ identity: users.identityStatus, method: users.payoutMethod }).from(users).where(eq(users.id, u.id));
     const quotes = [];
     for (const { id } of rewarded)
       quotes.push(await db.transaction(async (tx) => {
         const loaded = (await lockAccount(tx, id, u.id))!;
-        const q = payoutQuote(loaded, (await openPositions(tx, id)).length, person!.identity);
+        const q = payoutQuote(loaded, (await openPositions(tx, id)).length, person!);
         return { accountId: id, gain: q.gainCents / 100, amount: q.amountCents / 100, availableFrom: q.availableFrom, blocker: q.blocker, remainingCap: (loaded.a.payoutCapCents - loaded.a.paidOutCents) / 100 };
       }));
     return { payouts: rows.map((p) => ({ id: p.id, accountId: p.accountId, gain: p.gainCents / 100, amount: p.amountCents / 100, status: p.status, note: p.note, createdAt: p.createdAt, updatedAt: p.updatedAt })), available: quotes };

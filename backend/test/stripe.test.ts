@@ -14,7 +14,7 @@ let s: Shop;
 let provider: StripeProvider;
 beforeAll(async () => {
   provider = new StripeProvider('sk_test_123', SECRET, mock ? { host: '127.0.0.1', port: Number(mock), protocol: 'http' } : {});
-  s = await makeShop({ PAYMENT_PROVIDER: 'stripe', STRIPE_SECRET_KEY: 'sk_test_123', STRIPE_WEBHOOK_SECRET: SECRET }, { payments: provider });
+  s = await makeShop({ PAYMENT_PROVIDER: 'stripe', STRIPE_SECRET_KEY: 'sk_test_123', STRIPE_WEBHOOK_SECRET: SECRET }, { payments: [provider] });
 });
 afterAll(async () => (await s.app.close(), await close()));
 
@@ -59,7 +59,7 @@ describe('Stripe en mode test', () => {
   });
 
   it.runIf(mock)('envoie des demandes acceptées par stripe-mock', async () => {
-    const c = await provider.createCheckout({ paymentId: 'p1', orderId: 'o1', amountCents: 1300, currency: 'EUR', label: 'Challenge', email: 'a@exemple.fr', successUrl: 'https://exemple.fr/ok', cancelUrl: 'https://exemple.fr/non', expiresAt: new Date(Date.now() + 3_600_000) }).catch((e: Error) => e);
+    const c = await provider.createCheckout({ method: 'carte', paymentId: 'p1', orderId: 'o1', amountCents: 1300, currency: 'EUR', label: 'Challenge', email: 'a@exemple.fr', successUrl: 'https://exemple.fr/ok', cancelUrl: 'https://exemple.fr/non', expiresAt: new Date(Date.now() + 3_600_000) }).catch((e: Error) => e);
     // stripe-mock vérifie chaque champ, mais sa réponse type n'a pas toujours d'adresse de paiement.
     if (c instanceof Error) expect(c.message).toBe('Stripe n’a pas donné de page de paiement');
     else expect(c.checkoutId).toMatch(/^cs_/);

@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Config } from '../config.js';
 import { deriveKey } from '../security/crypto.js';
-import { BadSignature, type CheckoutInput, type PaymentEvent, type PaymentProvider } from './provider.js';
+import { BadSignature, methods as everyMethod, type CheckoutInput, type Method, type PaymentEvent, type PaymentProvider } from './provider.js';
 
 /**
  * Bac à sable interne : une fausse page de paiement, pour essayer tout le parcours sans clé Stripe.
@@ -16,7 +16,10 @@ export class SandboxProvider implements PaymentProvider {
   deliver: (body: string, signature: string) => Promise<void> = async () => {
     throw new Error('Bac à sable non branché');
   };
-  constructor(private readonly config: Config) {
+  constructor(
+    private readonly config: Config,
+    readonly methods: readonly Method[] = everyMethod,
+  ) {
     this.key = deriveKey(config.APP_SECRETS[0]!, 'sandbox-webhook');
   }
   async createCheckout(c: CheckoutInput) {

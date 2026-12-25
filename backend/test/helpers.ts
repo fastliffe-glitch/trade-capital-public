@@ -77,7 +77,7 @@ export async function makeShop(over: Record<string, string> = {}, services: Part
 export type Shop = Awaited<ReturnType<typeof makeShop>>;
 
 export const billing = { firstName: 'Camille', lastName: 'Test', address: '1 rue du Test', postalCode: '75001', city: 'Paris', country: 'FR' };
-export const checkoutBody = { platform: 'simulateur', billing, acceptTerms: true, understandSimulated: true, earlyStart: true };
+export const checkoutBody = { method: 'carte', platform: 'simulateur', billing, acceptTerms: true, understandSimulated: true, earlyStart: true };
 
 /** Achète par le parcours complet : brouillon, page de paiement, notification signée. */
 export async function buy(s: Shop, cookie: string, offer = 'deux-10000', extra: object = {}) {

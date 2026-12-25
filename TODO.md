@@ -3,9 +3,6 @@
 ## Sans attendre personne
 
 - [ ] Relire puis fusionner `production/platform-foundation`, après l'accord du propriétaire
-- [ ] Copier les polices Poppins sur le site, pour ne plus appeler Google
-- [ ] Export et suppression de ses données par le client
-- [ ] Changement d'adresse e-mail
 - [ ] Traductions
 
 ## Avec un compte ou une clé du propriétaire
@@ -13,7 +10,10 @@
 - [ ] Serveur de test en ligne et sous-domaine : `DEPLOYMENT.md`
 - [ ] Fournisseur d'e-mails, avec SPF, DKIM et DMARC
 - [ ] Compte de démonstration TradeLocker, puis essai réel : `INTEGRATIONS.md`
+- [ ] Compte de test NOWPayments, puis essai réel
 - [ ] Compte Stripe en mode test, puis essai réel
+- [ ] Mentions légales : `SELLER_*`, `CONTACT_*`, `HOST_DETAILS`, `MAIL_SERVICE`. Le serveur public refuse de démarrer sans elles
+- [ ] Prévenir les clients qui l'ont demandé, le jour de l'ouverture : colonne « nouveautés » de l'export des clients
 - [ ] Copie des sauvegardes hors du serveur, surveillance extérieure, journaux centralisés
 
 ## Bloqué par une décision ou un tiers

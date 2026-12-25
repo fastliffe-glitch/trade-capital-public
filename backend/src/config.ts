@@ -52,12 +52,24 @@ const schema = z
     PAYMENT_PROVIDER: z.enum(['none', 'sandbox', 'stripe']).default('none'),
     STRIPE_SECRET_KEY: facultatif,
     STRIPE_WEBHOOK_SECRET: facultatif,
+    /** NOWPayments : leur serveur de test seulement. Les deux écritures existent dans leurs documentations. */
+    NOWPAYMENTS_URL: z.enum(['https://api-sandbox.nowpayments.io/v1', 'https://api.sandbox.nowpayments.io/v1'], 'Seul le serveur de test est permis').default('https://api-sandbox.nowpayments.io/v1'),
+    NOWPAYMENTS_API_KEY: facultatif,
+    NOWPAYMENTS_IPN_SECRET: facultatif,
     TERMS_VERSION: z.string().default('projet-2026-12'),
     BLOCKED_COUNTRIES: liste,
     SELLER_NAME: z.string().default(''),
     SELLER_ADDRESS: z.string().default(''),
     SELLER_ID: z.string().default(''),
     SELLER_VAT: z.string().default(''),
+    /** Mentions légales affichées sur le site. Obligatoires dès que le site est public. */
+    CONTACT_EMAIL: z.preprocess(vide, z.email().optional()),
+    CONTACT_PHONE: z.string().default(''),
+    PUBLICATION_DIRECTOR: z.string().default(''),
+    /** Nom, adresse et téléphone de l'hébergeur. */
+    HOST_DETAILS: z.string().default(''),
+    /** Entreprise qui envoie les e-mails, citée dans la page de confidentialité. */
+    MAIL_SERVICE: z.string().default(''),
     TRADELOCKER_URL: z.literal('https://demo.tradelocker.com/backend-api', 'Seul le serveur de démonstration est permis').default('https://demo.tradelocker.com/backend-api'),
     TRADELOCKER_EMAIL: facultatif,
     TRADELOCKER_PASSWORD: facultatif,
@@ -78,10 +90,13 @@ const schema = z
       if (!/^(sk|rk)_test_/.test(c.STRIPE_SECRET_KEY ?? '')) refuse('STRIPE_SECRET_KEY', 'Seule une clé de test, sk_test_ ou rk_test_, est acceptée');
       if (!c.STRIPE_WEBHOOK_SECRET?.startsWith('whsec_')) refuse('STRIPE_WEBHOOK_SECRET', 'Doit commencer par whsec_');
     }
-    if (c.SALES_OPEN && c.PAYMENT_PROVIDER === 'none') refuse('SALES_OPEN', 'Impossible sans prestataire de paiement');
+    if (c.NOWPAYMENTS_API_KEY && !c.NOWPAYMENTS_IPN_SECRET) refuse('NOWPAYMENTS_IPN_SECRET', 'Obligatoire avec NOWPAYMENTS_API_KEY');
+    if (c.SALES_OPEN && c.PAYMENT_PROVIDER === 'none' && !c.NOWPAYMENTS_API_KEY) refuse('SALES_OPEN', 'Impossible sans prestataire de paiement');
     if (c.APP_ENV === 'production') {
       if (c.SALES_OPEN) refuse('SALES_OPEN', "Interdit en production : aucun prestataire réel n'est validé. Voir PRODUCTION_CHECKLIST.md");
       if (c.PAYMENT_PROVIDER !== 'none') refuse('PAYMENT_PROVIDER', 'Seuls des paiements de test existent : laisser none en production');
+      if (c.NOWPAYMENTS_API_KEY) refuse('NOWPAYMENTS_API_KEY', 'Seul le bac à sable existe : laisser vide en production');
+      for (const k of ['SELLER_NAME', 'SELLER_ADDRESS', 'CONTACT_EMAIL', 'CONTACT_PHONE', 'HOST_DETAILS', 'MAIL_SERVICE'] as const) if (!c[k]) refuse(k, 'Obligatoire : un site public doit dire qui le tient');
       if (c.CONTEST_OPEN) refuse('CONTEST_OPEN', 'Interdit en production avec le simulateur interne');
     }
     if ((c.APP_ENV === 'production') !== (c.NODE_ENV === 'production') && c.APP_ENV !== 'staging') refuse('APP_ENV', 'APP_ENV et NODE_ENV se contredisent');

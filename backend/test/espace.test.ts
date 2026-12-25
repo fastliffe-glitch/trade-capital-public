@@ -54,7 +54,7 @@ describe('adresse et mot de passe', () => {
     const { secret } = (await post('/v1/auth/2fa/setup', u.cookie)).json;
     const codeAt = (shift: number) => totpCode(secret, totpStep() + shift);
     expect((await post('/v1/auth/2fa/enable', u.cookie, { code: '000000' })).status).toBe(400);
-    expect((await post('/v1/auth/2fa/enable', u.cookie, { code: codeAt(0) })).status).toBe(204);
+    expect((await post('/v1/auth/2fa/enable', u.cookie, { code: codeAt(0) })).json.backupCodes).toHaveLength(10);
     const login = (code?: string) => call(s.app, '/v1/auth/login', { body: { email: u.email, password: PASSWORD, ...(code && { code }) } });
     expect((await login()).json.error.code).toBe('code_requis');
     expect((await login(codeAt(0))).status).toBe(401);
